@@ -18,7 +18,8 @@
     usersQ: "", usersData: null,
     reportsFilter: "open", reportsData: null,
     verifFilter: "pending", verifData: null,
-    postsData: null, overviewData: null
+    postsData: null, overviewData: null,
+    analyticsDays: 30
   };
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -265,7 +266,8 @@
       var ha = (d[keyA] || 0) / max * ih, hb = (d[keyB] || 0) / max * ih;
       out.push('<rect x="' + x.toFixed(1) + '" y="' + (padT + ih - ha).toFixed(1) + '" width="' + bw + '" height="' + ha.toFixed(1) + '" rx="2" fill="#1d9bf0"><title>' + esc(d.date + ": " + labelA + " " + (d[keyA] || 0)) + '</title></rect>');
       out.push('<rect x="' + (x + bw + 3).toFixed(1) + '" y="' + (padT + ih - hb).toFixed(1) + '" width="' + bw + '" height="' + hb.toFixed(1) + '" rx="2" fill="#7c3aed"><title>' + esc(d.date + ": " + labelB + " " + (d[keyB] || 0)) + '</title></rect>');
-      if (i % 5 === 0 || i === days.length - 1) {
+      var labEvery = days.length > 60 ? 15 : days.length > 30 ? 10 : 5;
+      if (i % labEvery === 0 || i === days.length - 1) {
         out.push('<text x="' + (padL + i * step + step / 2).toFixed(1) + '" y="' + (H - 6) + '" font-size="10" fill="#71767b" text-anchor="middle">' + esc(d.date.slice(5)) + '</text>');
       }
     });
@@ -295,19 +297,39 @@
     out.push('</svg>');
     return out.join("");
   }
+  // X-style % change vs the previous period (green up / red down).
+  function deltaHtml(cur, prev) {
+    if (prev === 0 || prev == null) {
+      return cur > 0
+        ? ' <span class="delta up">↑ ' + esc(t("isNew")) + '</span>'
+        : ' <span class="delta flat">—</span>';
+    }
+    var pct = Math.round((cur - prev) / prev * 100);
+    if (pct === 0) return ' <span class="delta flat">0%</span>';
+    var cls = pct > 0 ? "up" : "down";
+    return ' <span class="delta ' + cls + '">' + (pct > 0 ? "↑ " : "↓ ") + Math.abs(pct) + '%</span>';
+  }
   async function renderAnalytics() {
     layout(t("analytics"), '<div class="muted">' + esc(t("loading")) + "</div>");
     try {
-      var d = await api("/api/admin/analytics?days=30");
-      var days = d.days || [], tot = d.totals || {};
+      var daysN = state.analyticsDays || 30;
+      var d = await api("/api/admin/analytics?days=" + daysN);
+      var days = d.days || [], tot = d.totals || {}, prev = d.previous || {};
       function sum(k) { var s = 0; days.forEach(function (x) { s += x[k] || 0; }); return s; }
+      function card(val, lbl, p) {
+        return '<div class="stat-card"><div class="num">' + esc(String(val)) + deltaHtml(val, p) + '</div><div class="lbl">' + esc(lbl) + "</div></div>";
+      }
+      var pills = [7, 30, 90].map(function (n) {
+        return '<button class="pill' + (daysN === n ? " active" : "") + '" data-range="' + n + '">' + n + "D</button>";
+      }).join("");
       layout(t("analytics"),
+        '<div class="range-pills">' + pills + '<span class="muted small" style="align-self:center">' + esc(t("vsPrev")) + '</span></div>' +
         '<div class="stat-grid">' +
-        '<div class="stat-card"><div class="num">' + esc(String(sum("users"))) + '</div><div class="lbl">' + esc(t("statNewUsers")) + '</div></div>' +
-        '<div class="stat-card"><div class="num">' + esc(String(sum("posts"))) + '</div><div class="lbl">' + esc(t("statNewPosts")) + '</div></div>' +
-        '<div class="stat-card"><div class="num">' + esc(String(sum("reactions"))) + '</div><div class="lbl">' + esc(t("statReactionsPeriod")) + '</div></div>' +
-        '<div class="stat-card"><div class="num">' + esc(String(sum("comments"))) + '</div><div class="lbl">' + esc(t("statCommentsPeriod")) + '</div></div>' +
-        '<div class="stat-card"><div class="num">' + esc(String(tot.users || 0)) + '</div><div class="lbl">' + esc(t("statUsers")) + '</div></div>' +
+        card(sum("users"), t("statNewUsers"), prev.users) +
+        card(sum("posts"), t("statNewPosts"), prev.posts) +
+        card(sum("reactions"), t("statReactionsPeriod"), prev.reactions) +
+        card(sum("comments"), t("statCommentsPeriod"), prev.comments) +
+        '<div class="stat-card"><div class="num">' + esc(String(tot.users || 0)) + '</div><div class="lbl">' + esc(t("statUsers")) + "</div></div>" +
         '</div>' +
         '<div class="admin-sec"><h2>' + esc(t("chartDaily")) + '</h2>' +
         '<div class="muted small" style="margin-bottom:8px"><span style="color:#1d9bf0">■</span> ' + esc(t("chartUsers")) + ' &nbsp; <span style="color:#7c3aed">■</span> ' + esc(t("chartPosts")) + '</div>' +
@@ -315,6 +337,9 @@
         '<div class="admin-sec"><h2>' + esc(t("chartEngagement")) + '</h2>' +
         '<div class="muted small" style="margin-bottom:8px"><span style="color:#1d9bf0">—</span> ' + esc(t("chartReactions")) + ' &nbsp; <span style="color:#ec4899">—</span> ' + esc(t("chartComments")) + '</div>' +
         lineChart(days, "reactions", "comments", t("chartReactions"), t("chartComments")) + '</div>');
+      $$("[data-range]").forEach(function (b) {
+        b.onclick = function () { state.analyticsDays = Number(b.getAttribute("data-range")); renderAnalytics(); };
+      });
     } catch (e) { layout(t("analytics"), '<p class="err-msg">' + esc(e.message) + "</p>"); }
   }
   /* ---------- audit log ---------- */

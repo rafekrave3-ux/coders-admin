@@ -194,6 +194,9 @@ async function main() {
     check('panel: moderator cannot open audit log (403)', modAudit.status === 403);
     const analytics = await api(ADMIN_BASE, 'GET', '/api/admin/analytics?days=30', adminToken);
     check('panel: analytics returns 30 days + totals', analytics.status === 200 && analytics.json?.days?.length === 30 && typeof analytics.json?.totals?.users === 'number', JSON.stringify(analytics.json?.totals));
+    check('panel: analytics includes the previous period', analytics.json?.previous && typeof analytics.json.previous.users === 'number', JSON.stringify(analytics.json?.previous));
+    const analytics7 = await api(ADMIN_BASE, 'GET', '/api/admin/analytics?days=7', adminToken);
+    check('panel: analytics days=7 returns 7 days', analytics7.status === 200 && analytics7.json?.days?.length === 7);
     const auditLog = await api(ADMIN_BASE, 'GET', '/api/admin/audit-log', adminToken);
     check('panel: audit log records moderator promotion', auditLog.status === 200 && auditLog.json?.entries?.some((e) => e.action === 'role_change' && e.target_id === laylaId), JSON.stringify(auditLog.json?.entries?.slice(0, 3)));
     const rmMod = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/role`, adminToken, { role: 'user' });
@@ -212,6 +215,7 @@ async function main() {
     check('admin panel JS calls the admin API', adminJs.status === 200 && adminJs.text.includes('/api/admin/overview'));
     check('admin panel JS has the reset-password action', adminJs.text.includes('/reset-password') && adminJs.text.includes('data-resetpw'));
     check('admin panel JS has analytics + audit views', adminJs.text.includes('/api/admin/analytics') && adminJs.text.includes('/api/admin/audit-log') && adminJs.text.includes('barChart'));
+    check('admin panel JS has range pills + deltas', adminJs.text.includes('data-range') && adminJs.text.includes('deltaHtml') && adminJs.text.includes('delta up'));
     check('admin panel JS has the role select', adminJs.text.includes('data-role') && adminJs.text.includes('/role'));
     const adminI18n = await api(ADMIN_BASE, 'GET', '/i18n.js', null);
     check('admin panel i18n has analytics + audit strings', adminI18n.status === 200 && adminI18n.text.includes('auditLog') && adminI18n.text.includes('roleModerator'));
