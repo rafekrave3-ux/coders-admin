@@ -211,7 +211,22 @@ body.light .btn-accent{background:#0f1419;color:#fff}
 .reply-menu .menu button.on{color:var(--accent);font-weight:700}
 
 /* ---------- admin / tables ---------- */
-.stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:12px 0}
+/* ---------- X Analytics shell: top header + tabs + wide content ---------- */
+.x-header{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;height:56px;padding:0 16px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px)}
+.x-header .x-logo{width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none}
+.x-header .x-title{font-size:20px;font-weight:800;white-space:nowrap}
+.x-header .x-title b{color:var(--accent)}
+.x-spacer{flex:1}
+.x-account{display:flex;align-items:center;gap:8px}
+.x-account img{width:32px;height:32px;border-radius:50%;object-fit:cover}
+.x-account .who{line-height:1.25;white-space:nowrap}
+.x-tabs{position:sticky;top:56px;z-index:20;overflow-x:auto;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);padding:0 8px;scrollbar-width:none}
+.x-tabs::-webkit-scrollbar{display:none}
+.x-tabs .tab{flex:none;padding:14px 18px}
+.x-main{max-width:1100px;margin:0 auto;width:100%}
+@media (max-width:700px){.x-header .admin-tag,.x-account .who{display:none}.x-header{gap:8px;padding:0 10px}}
+
+.stat-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:12px 0}
 .stat-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:16px}
 .stat-card .num{font-size:28px;font-weight:800}
 .stat-card .num .delta{font-size:15px;font-weight:700;margin-inline-start:8px}
