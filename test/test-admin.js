@@ -220,7 +220,9 @@ async function main() {
     const adminCss = await api(ADMIN_BASE, 'GET', '/style.css', null);
     check('admin CSS: stat cards + sections have visible borders', adminCss.status === 200 && adminCss.text.includes('.stat-card{background:var(--surface2);border:1px solid var(--border)') && adminCss.text.includes('.admin-sec{background:var(--surface2);border:1px solid var(--border)'));
     check('admin CSS: X-style black/white primary button', adminCss.text.includes('.btn-accent{background:#e7e9ea;color:#000') && adminCss.text.includes('body.light .btn-accent{background:#0f1419'));
-    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=3') && adminHome.text.includes('/style.css?v=3'));
+    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=4') && adminHome.text.includes('/style.css?v=4'));
+    check('admin panel opens dark like X (theme key reset)', adminJs.text.includes('coders_admin_theme_v2'));
+    check('admin overview chart is 7 days with legend + theme-aware grid', adminJs.text.includes('analytics?days=7') && adminJs.text.includes('style="stroke:var(--border)"') && adminJs.text.includes('chartReactions'));
     check('admin panel JS has the role select', adminJs.text.includes('data-role') && adminJs.text.includes('/role'));
     const adminI18n = await api(ADMIN_BASE, 'GET', '/i18n.js', null);
     check('admin panel i18n has analytics + audit strings', adminI18n.status === 200 && adminI18n.text.includes('auditLog') && adminI18n.text.includes('roleModerator') && adminI18n.text.includes('overviewChart'));

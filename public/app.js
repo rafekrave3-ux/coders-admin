@@ -13,7 +13,7 @@
     token: localStorage.getItem("coders_admin_token") || null,
     user: null,
     lang: localStorage.getItem("coders_admin_lang") || "ar",
-    theme: localStorage.getItem("coders_admin_theme") || "dark",
+    theme: localStorage.getItem("coders_admin_theme_v2") || "dark",
     view: "overview",
     usersQ: "", usersData: null,
     reportsFilter: "open", reportsData: null,
@@ -37,7 +37,7 @@
     document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";
     document.body.classList.toggle("light", state.theme === "light");
     localStorage.setItem("coders_admin_lang", state.lang);
-    localStorage.setItem("coders_admin_theme", state.theme);
+    localStorage.setItem("coders_admin_theme_v2", state.theme);
   }
   function toast(msg) {
     var old = $(".toast"); if (old) old.remove();
@@ -230,7 +230,7 @@
       var ov = await api("/api/admin/overview");
       var reports = await api("/api/admin/reports?status=open");
       var verifs = isAdmin() ? await api("/api/admin/verifications?status=pending") : { requests: [] };
-      var an = isAdmin() ? await api("/api/admin/analytics?days=30") : null;
+      var an = isAdmin() ? await api("/api/admin/analytics?days=7") : null;
       var s = ov.stats || {};
       var deltas = null, chart = "";
       if (an) {
@@ -241,6 +241,7 @@
           reactions: [s.reactions || 0, (s.reactions || 0) - sum("reactions")]
         };
         chart = '<div class="admin-sec"><h2>' + esc(t("overviewChart")) + '</h2>' +
+          '<div class="muted small" style="margin-bottom:8px"><span style="color:#1d9bf0">—</span> ' + esc(t("chartReactions")) + ' &nbsp; <span style="color:#ec4899">—</span> ' + esc(t("chartComments")) + '</div>' +
           lineChart(an.days, "reactions", "comments", t("chartReactions"), t("chartComments")) + "</div>";
       }
       layout(t("overview"),
@@ -270,8 +271,8 @@
     for (var g = 0; g <= 4; g++) {
       var gy = padT + ih - (ih * g / 4);
       var gv = Math.round(max * g / 4);
-      out.push('<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - 8) + '" y2="' + gy + '" stroke="#2f3336" stroke-width="1"/>');
-      out.push('<text x="' + (padL - 6) + '" y="' + (gy + 4) + '" font-size="11" fill="#71767b" text-anchor="end">' + gv + '</text>');
+      out.push('<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - 8) + '" y2="' + gy + '" style="stroke:var(--border)" stroke-width="1"/>');
+      out.push('<text x="' + (padL - 6) + '" y="' + (gy + 4) + '" font-size="11" style="fill:var(--muted)" text-anchor="end">' + gv + '</text>');
     }
     days.forEach(function (d, i) {
       var x = padL + i * step + (step - bw * 2 - 3) / 2;
@@ -280,7 +281,7 @@
       out.push('<rect x="' + (x + bw + 3).toFixed(1) + '" y="' + (padT + ih - hb).toFixed(1) + '" width="' + bw + '" height="' + hb.toFixed(1) + '" rx="2" fill="#7c3aed"><title>' + esc(d.date + ": " + labelB + " " + (d[keyB] || 0)) + '</title></rect>');
       var labEvery = days.length > 60 ? 15 : days.length > 30 ? 10 : 5;
       if (i % labEvery === 0 || i === days.length - 1) {
-        out.push('<text x="' + (padL + i * step + step / 2).toFixed(1) + '" y="' + (H - 6) + '" font-size="10" fill="#71767b" text-anchor="middle">' + esc(d.date.slice(5)) + '</text>');
+        out.push('<text x="' + (padL + i * step + step / 2).toFixed(1) + '" y="' + (H - 6) + '" font-size="10" style="fill:var(--muted)" text-anchor="middle">' + esc(d.date.slice(5)) + '</text>');
       }
     });
     out.push('</svg>');
@@ -301,8 +302,8 @@
     var out = ['<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img">'];
     for (var g = 0; g <= 3; g++) {
       var gy = padT + ih - (ih * g / 3);
-      out.push('<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - 8) + '" y2="' + gy + '" stroke="#2f3336" stroke-width="1"/>');
-      out.push('<text x="' + (padL - 6) + '" y="' + (gy + 4) + '" font-size="11" fill="#71767b" text-anchor="end">' + Math.round(max * g / 3) + '</text>');
+      out.push('<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - 8) + '" y2="' + gy + '" style="stroke:var(--border)" stroke-width="1"/>');
+      out.push('<text x="' + (padL - 6) + '" y="' + (gy + 4) + '" font-size="11" style="fill:var(--muted)" text-anchor="end">' + Math.round(max * g / 3) + '</text>');
     }
     out.push('<polyline points="' + pts(keyA) + '" fill="none" stroke="#1d9bf0" stroke-width="2"/>');
     out.push('<polyline points="' + pts(keyB) + '" fill="none" stroke="#ec4899" stroke-width="2"/>');
