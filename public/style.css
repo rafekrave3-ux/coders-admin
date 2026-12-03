@@ -69,7 +69,8 @@ img{max-width:100%}
 .btn-outline{background:transparent;color:var(--accent);border:1px solid var(--border2)}
 .btn-danger{background:var(--red);color:#fff}
 .btn-danger-big{background:var(--red);color:#fff;border:0;border-radius:999px;padding:14px;font-size:17px;font-weight:800;width:100%;margin:24px 0}
-.btn-accent{background:var(--accent);color:#fff;border:0;border-radius:999px;padding:10px 20px;font-weight:700}
+.btn-accent{background:#e7e9ea;color:#000;border:0;border-radius:999px;padding:10px 20px;font-weight:700}
+body.light .btn-accent{background:#0f1419;color:#fff}
 .btn-accent:disabled{opacity:.5;cursor:not-allowed}
 .btn-ghost{background:transparent;color:var(--text);border:1px solid var(--border2);border-radius:999px;padding:8px 16px;font-weight:700}
 .link-btn{background:none;border:0;color:var(--accent);padding:0;font-size:14px}
@@ -204,13 +205,15 @@ img{max-width:100%}
 
 /* ---------- admin / tables ---------- */
 .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:12px 0}
-.stat-card{background:var(--surface2);border-radius:12px;padding:16px}
+.stat-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:16px}
 .stat-card .num{font-size:28px;font-weight:800}
+.stat-card .num .delta{font-size:15px;font-weight:700;margin-inline-start:8px}
 .stat-card .lbl{color:var(--muted);font-size:13px}
 .tbl{width:100%;border-collapse:collapse;font-size:14px}
 .tbl td,.tbl th{padding:10px 6px;border-bottom:1px solid var(--border);text-align:start;vertical-align:middle}
 .tbl .mini{font-size:12px;color:var(--muted)}
-.admin-sec{margin-top:28px}
+.tbl th{color:var(--muted);font-size:13px}
+.admin-sec{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:16px;margin-top:16px}
 .admin-sec h2{font-size:19px;border-bottom:1px solid var(--border);padding-bottom:8px}
 
 /* ---------- drawer / mobile ---------- */

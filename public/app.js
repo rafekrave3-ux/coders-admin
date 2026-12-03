@@ -126,10 +126,10 @@
     $("#tb-lang").onclick = function () { state.lang = state.lang === "ar" ? "en" : "ar"; render(); };
     $("#tb-logout").onclick = logout;
   }
-  function statCards(s) {
-    function card(num, lbl) { return '<div class="stat-card"><div class="num">' + esc(String(num == null ? 0 : num)) + '</div><div class="lbl">' + esc(lbl) + "</div></div>"; }
+  function statCards(s, deltas) {
+    function card(num, lbl, dl) { return '<div class="stat-card"><div class="num">' + esc(String(num == null ? 0 : num)) + (dl ? deltaHtml(dl[0], dl[1]) : "") + '</div><div class="lbl">' + esc(lbl) + "</div></div>"; }
     return '<div class="stat-grid">' +
-      card(s.users, t("statUsers")) + card(s.posts, t("statPosts")) + card(s.reactions, t("statReactions")) +
+      card(s.users, t("statUsers"), deltas && deltas.users) + card(s.posts, t("statPosts"), deltas && deltas.posts) + card(s.reactions, t("statReactions"), deltas && deltas.reactions) +
       card(s.pendingVerifications, t("statPendingVerif")) + card(s.openReports, t("statReports")) + "</div>";
   }
   function userRow(u) {
@@ -230,9 +230,21 @@
       var ov = await api("/api/admin/overview");
       var reports = await api("/api/admin/reports?status=open");
       var verifs = isAdmin() ? await api("/api/admin/verifications?status=pending") : { requests: [] };
+      var an = isAdmin() ? await api("/api/admin/analytics?days=30") : null;
       var s = ov.stats || {};
+      var deltas = null, chart = "";
+      if (an) {
+        var sum = function (key) { return (an.days || []).reduce(function (a, d) { return a + (d[key] || 0); }, 0); };
+        deltas = {
+          users: [s.users || 0, (s.users || 0) - sum("users")],
+          posts: [s.posts || 0, (s.posts || 0) - sum("posts")],
+          reactions: [s.reactions || 0, (s.reactions || 0) - sum("reactions")]
+        };
+        chart = '<div class="admin-sec"><h2>' + esc(t("overviewChart")) + '</h2>' +
+          lineChart(an.days, "reactions", "comments", t("chartReactions"), t("chartComments")) + "</div>";
+      }
       layout(t("overview"),
-        statCards(s) +
+        chart + statCards(s, deltas) +
         '<div class="admin-sec"><h2>' + esc(t("openReportsTitle")) + '</h2>' +
         ((reports.reports || []).slice(0, 5).map(function (r) {
           return '<div class="post"><div class="post-body"><div class="bold">' + esc(r.reporter ? r.reporter.name : "") + " → " + esc(r.reportedUser ? r.reportedUser.name : ("#" + (r.post_id || ""))) + '</div><div class="small">' + esc(r.reason || "") + "</div></div></div>";

@@ -216,9 +216,14 @@ async function main() {
     check('admin panel JS has the reset-password action', adminJs.text.includes('/reset-password') && adminJs.text.includes('data-resetpw'));
     check('admin panel JS has analytics + audit views', adminJs.text.includes('/api/admin/analytics') && adminJs.text.includes('/api/admin/audit-log') && adminJs.text.includes('barChart'));
     check('admin panel JS has range pills + deltas', adminJs.text.includes('data-range') && adminJs.text.includes('deltaHtml') && adminJs.text.includes('delta up'));
+    check('admin overview has X-style chart + card deltas', adminJs.text.includes('t("overviewChart")') && adminJs.text.includes('lineChart(an.days') && adminJs.text.includes('statCards(s, deltas)'));
+    const adminCss = await api(ADMIN_BASE, 'GET', '/style.css', null);
+    check('admin CSS: stat cards + sections have visible borders', adminCss.status === 200 && adminCss.text.includes('.stat-card{background:var(--surface2);border:1px solid var(--border)') && adminCss.text.includes('.admin-sec{background:var(--surface2);border:1px solid var(--border)'));
+    check('admin CSS: X-style black/white primary button', adminCss.text.includes('.btn-accent{background:#e7e9ea;color:#000') && adminCss.text.includes('body.light .btn-accent{background:#0f1419'));
+    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=3') && adminHome.text.includes('/style.css?v=3'));
     check('admin panel JS has the role select', adminJs.text.includes('data-role') && adminJs.text.includes('/role'));
     const adminI18n = await api(ADMIN_BASE, 'GET', '/i18n.js', null);
-    check('admin panel i18n has analytics + audit strings', adminI18n.status === 200 && adminI18n.text.includes('auditLog') && adminI18n.text.includes('roleModerator'));
+    check('admin panel i18n has analytics + audit strings', adminI18n.status === 200 && adminI18n.text.includes('auditLog') && adminI18n.text.includes('roleModerator') && adminI18n.text.includes('overviewChart'));
   } finally {
     mainServer.kill();
     adminServer.kill();
