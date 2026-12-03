@@ -1,0 +1,184 @@
+// Coders admin panel — end-to-end tests.
+//
+// Boots a FRESH local main site (local JSON driver) + the admin panel,
+// then drives every admin action through the panel's own /api proxy:
+// admin login (and its rejections), overview stats, user management
+// (suspend/verify/make-admin), reports queue, verification decisions,
+// post moderation, and the main site serving zero admin UI.
+//
+// Run: npm test   (from ~/workspace/coders-admin)
+import { spawn } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ADMIN_ROOT = path.join(__dirname, '..');
+const MAIN_ROOT = '/home/hatch/workspace/coders-deploy';
+const MAIN_PORT = 3459;
+const ADMIN_PORT = 3460;
+const MAIN_BASE = `http://127.0.0.1:${MAIN_PORT}`;
+const ADMIN_BASE = `http://127.0.0.1:${ADMIN_PORT}`;
+const DATA_DIR = '/tmp/coders-admin-test-data';
+
+let passed = 0;
+let failed = 0;
+function check(name, cond, extra = '') {
+  if (cond) { passed += 1; console.log(`  ok  ${name}`); }
+  else { failed += 1; console.log(`  FAIL ${name} ${extra}`); }
+}
+
+async function api(base, method, p, token, body) {
+  const res = await fetch(`${base}${p}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* non-JSON */ }
+  return { status: res.status, json, text };
+}
+async function waitUp(url) {
+  for (let i = 0; i < 60; i++) {
+    try { const r = await fetch(url); if (r.ok) return true; } catch { /* not up */ }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+
+async function main() {
+  await fs.rm(DATA_DIR, { recursive: true, force: true });
+  const mainServer = spawn('node', ['server.js'], {
+    cwd: MAIN_ROOT,
+    env: { ...process.env, PORT: String(MAIN_PORT), DATA_DIR, SESSION_SECRET: 'test-admin-secret', ADMIN_EMAIL: 'admin-test@gmail.com' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const adminServer = spawn('node', ['server.js'], {
+    cwd: ADMIN_ROOT,
+    env: { ...process.env, PORT: String(ADMIN_PORT), MAIN_API_BASE: MAIN_BASE },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let mainLog = '';
+  let adminLog = '';
+  mainServer.stdout.on('data', (d) => { mainLog += d; });
+  mainServer.stderr.on('data', (d) => { mainLog += d; });
+  adminServer.stdout.on('data', (d) => { adminLog += d; });
+  adminServer.stderr.on('data', (d) => { adminLog += d; });
+  try {
+    check('main site boots', await waitUp(`${MAIN_BASE}/api/health`));
+    check('admin panel boots', await waitUp(`${ADMIN_BASE}/api-health`));
+
+    // --- create admin + regular user directly on the main site ---
+    const sAdmin = await api(MAIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Admin Test', email: 'admin-test@gmail.com' });
+    check('admin-test account signs in', sAdmin.status === 200 && sAdmin.json?.user?.is_admin === true, JSON.stringify(sAdmin.json));
+    const adminToken = sAdmin.json.token;
+    const onbAdmin = await api(MAIN_BASE, 'POST', '/api/onboarding/complete', adminToken, {
+      birthDate: '1990-01-01', gender: 'male', name: 'Admin Test', handle: 'admin_test', password: 'adminpass1',
+    });
+    check('admin completes onboarding', onbAdmin.status === 200 && onbAdmin.json?.user?.onboarded === true);
+    const sUser = await api(MAIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Layla Test', email: 'layla-test@gmail.com' });
+    const userToken = sUser.json.token;
+    const onbUser = await api(MAIN_BASE, 'POST', '/api/onboarding/complete', userToken, {
+      birthDate: '1998-05-05', gender: 'female', name: 'Layla Test', handle: 'layla_test', password: 'laylapass1',
+    });
+    check('regular user completes onboarding', onbUser.status === 200 && onbUser.json?.user?.onboarded === true);
+    const laylaId = sUser.json.user.id;
+
+    // --- admin login through the panel proxy ---
+    const loginAdmin = await api(ADMIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Admin Test', email: 'admin-test@gmail.com', password: 'adminpass1' });
+    check('panel: admin sign-in works via proxy', loginAdmin.status === 200 && loginAdmin.json?.user?.is_admin === true && loginAdmin.json?.onboarded === true);
+    const loginUser = await api(ADMIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Layla Test', email: 'layla-test@gmail.com', password: 'laylapass1' });
+    check('panel: non-admin sign-in returns a non-admin user (panel must reject)', loginUser.status === 200 && loginUser.json?.user?.is_admin === false);
+    const loginTypo = await api(ADMIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Nobody', email: 'typo-test@gmail.com', password: 'whatever1' });
+    check('panel: typo email creates only an un-onboarded account (panel must reject)', loginTypo.status === 200 && loginTypo.json?.onboarded === false && loginTypo.json?.user?.is_admin === false);
+    const loginBadPw = await api(ADMIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Admin Test', email: 'admin-test@gmail.com', password: 'wrongpass' });
+    check('panel: wrong password rejected', loginBadPw.status === 401);
+
+    // --- overview + users through the proxy ---
+    const ovUser = await api(ADMIN_BASE, 'GET', '/api/admin/overview', userToken);
+    check('panel: non-admin gets 403 on overview', ovUser.status === 403);
+    const ov = await api(ADMIN_BASE, 'GET', '/api/admin/overview', adminToken);
+    check('panel: overview stats (users/posts/reactions)', ov.status === 200 && ov.json?.stats?.users >= 2 && typeof ov.json?.stats?.reactions === 'number', JSON.stringify(ov.json?.stats));
+    const users = await api(ADMIN_BASE, 'GET', '/api/admin/users?limit=50', adminToken);
+    check('panel: users list', users.status === 200 && users.json?.users?.some((u) => u.handle === 'layla_test'));
+    const usersQ = await api(ADMIN_BASE, 'GET', '/api/admin/users?q=layla_test', adminToken);
+    check('panel: user search by handle', usersQ.status === 200 && usersQ.json?.users?.length === 1 && usersQ.json.users[0].handle === 'layla_test');
+
+    // --- suspend / unsuspend ---
+    const susp = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/suspend`, adminToken, { suspended: true });
+    check('panel: suspend user', susp.status === 200 && susp.json?.user?.suspended === true);
+    const sessSusp = await api(MAIN_BASE, 'GET', '/api/session', userToken);
+    check('suspended user cannot use session', sessSusp.status === 403);
+    const unsusp = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/suspend`, adminToken, { suspended: false });
+    check('panel: unsuspend user', unsusp.status === 200 && unsusp.json?.user?.suspended === false);
+    const sessBack = await api(MAIN_BASE, 'GET', '/api/session', userToken);
+    check('unsuspended user session works again', sessBack.status === 200);
+
+    // --- verify / unverify + make/remove admin ---
+    const ver = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/verify`, adminToken, { verified: true });
+    check('panel: verify user', ver.status === 200 && ver.json?.user?.verified === true);
+    const unver = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/verify`, adminToken, { verified: false });
+    check('panel: unverify user', unver.status === 200 && unver.json?.user?.verified === false);
+    const mk = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/admin`, adminToken, { is_admin: true });
+    check('panel: make user admin', mk.status === 200 && mk.json?.user?.is_admin === true);
+    const laylaOv = await api(ADMIN_BASE, 'GET', '/api/admin/overview', userToken);
+    check('panel: newly-made admin can open overview', laylaOv.status === 200);
+    const selfAdmin = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/admin`, userToken, { is_admin: false });
+    check('panel: admin cannot change own role (400)', selfAdmin.status === 400);
+    const rm = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/admin`, adminToken, { is_admin: false });
+    check('panel: remove admin role', rm.status === 200 && rm.json?.user?.is_admin === false);
+
+    // --- content for moderation: posts, reports, verifications ---
+    const p1 = await api(MAIN_BASE, 'POST', '/api/posts', userToken, { type: 'text', content: 'test post for moderation #test' });
+    check('test post created', p1.status === 201);
+    const postId = p1.json.post.id;
+    const rep1 = await api(MAIN_BASE, 'POST', `/api/posts/${postId}/report`, adminToken, { reason: 'test report one' });
+    check('report created', rep1.status === 201);
+    const reps = await api(ADMIN_BASE, 'GET', '/api/admin/reports?status=open', adminToken);
+    check('panel: open reports listed', reps.status === 200 && reps.json?.reports?.some((r) => r.id === rep1.json.report.id));
+    const dis = await api(ADMIN_BASE, 'POST', `/api/admin/reports/${rep1.json.report.id}/resolve`, adminToken, { action: 'dismiss' });
+    check('panel: dismiss report', dis.status === 200 && dis.json?.report?.status === 'dismissed');
+    const rep2 = await api(MAIN_BASE, 'POST', `/api/posts/${postId}/report`, adminToken, { reason: 'test report two' });
+    const del = await api(ADMIN_BASE, 'POST', `/api/admin/reports/${rep2.json.report.id}/resolve`, adminToken, { action: 'delete_post' });
+    check('panel: delete-post report resolution', del.status === 200 && del.json?.report?.status === 'resolved');
+    const gone = await api(MAIN_BASE, 'GET', `/api/posts/${postId}`, adminToken);
+    check('reported post is deleted', gone.status === 404);
+
+    const vreq = await api(MAIN_BASE, 'POST', '/api/verification/request', userToken, { category: 'developer', reason: 'I build open source tools and want the badge' });
+    check('verification request filed (unmet thresholds)', vreq.status === 200 && vreq.json?.approved === false);
+    const vlist = await api(ADMIN_BASE, 'GET', '/api/admin/verifications?status=rejected', adminToken);
+    const mine = (vlist.json?.requests || []).find((r) => r.user_id === laylaId);
+    check('panel: verification request visible to admin', !!mine, JSON.stringify(vlist.json));
+    const dec = await api(ADMIN_BASE, 'POST', `/api/admin/verifications/${mine.id}/decide`, adminToken, { decision: 'approve' });
+    check('panel: approve verification', dec.status === 200 && dec.json?.request?.status === 'approved');
+    const prof = await api(MAIN_BASE, 'GET', '/api/profile/layla_test', adminToken);
+    check('approved user is verified', prof.json?.profile?.verified === true);
+
+    const p2 = await api(MAIN_BASE, 'POST', '/api/posts', userToken, { type: 'text', content: 'second test post for admin delete' });
+    const posts = await api(ADMIN_BASE, 'GET', '/api/admin/posts?limit=50', adminToken);
+    check('panel: admin posts list', posts.status === 200 && posts.json?.posts?.some((p) => p.id === p2.json.post.id));
+    const delPost = await api(ADMIN_BASE, 'DELETE', `/api/posts/${p2.json.post.id}`, adminToken);
+    check('panel: admin deletes a post', delPost.status === 200);
+    const gone2 = await api(MAIN_BASE, 'GET', `/api/posts/${p2.json.post.id}`, adminToken);
+    check('admin-deleted post is gone', gone2.status === 404);
+
+    // --- main site serves zero admin UI ---
+    const mainJs = await api(MAIN_BASE, 'GET', '/app.js', null);
+    check('main site JS has no admin API calls', mainJs.status === 200 && !mainJs.text.includes('/api/admin'));
+    check('main site JS has no admin view', mainJs.status === 200 && !mainJs.text.includes('renderAdmin') && !mainJs.text.includes('is_admin'));
+    // --- admin panel serves its own UI ---
+    const adminHome = await api(ADMIN_BASE, 'GET', '/', null);
+    check('admin panel homepage loads', adminHome.status === 200 && adminHome.text.includes('لوحة تحكم كودرز'));
+    const adminJs = await api(ADMIN_BASE, 'GET', '/app.js', null);
+    check('admin panel JS calls the admin API', adminJs.status === 200 && adminJs.text.includes('/api/admin/overview'));
+  } finally {
+    mainServer.kill();
+    adminServer.kill();
+  }
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });
