@@ -42,6 +42,9 @@ img{max-width:100%}
 .nav-item{display:flex;align-items:center;gap:16px;padding:12px 16px;border-radius:999px;
   font-size:19px;font-weight:400;color:var(--text);background:none;border:0;width:100%;text-align:start}
 .nav-item:hover{background:var(--surface3)}
+.nav-item.active{font-weight:700}
+.nav-ico{display:flex;flex:none}
+.nav-ico svg{width:26px;height:26px}
 .nav-item.active{font-weight:800}
 .nav-item svg{width:26px;height:26px;flex:none}
 .nav-item .badge{background:var(--accent);color:#fff;font-size:11px;border-radius:999px;padding:2px 7px;font-weight:700}
@@ -52,7 +55,11 @@ img{max-width:100%}
 .side-user:hover{background:var(--surface3)}
 .main{width:600px;min-height:100vh;border-inline:1px solid var(--border)}
 .rail{width:350px;padding:8px 16px;position:sticky;top:0;height:100vh;overflow:auto}
-.rail-card{background:var(--surface2);border-radius:var(--radius);padding:14px;margin-bottom:16px}
+.rail-card{background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:16px}
+.rail-search{position:relative;margin-bottom:16px}
+.rail-search input{border-radius:999px;padding-inline-start:42px}
+.rail-search-ico{position:absolute;inset-inline-start:14px;top:50%;transform:translateY(-50%);color:var(--muted);display:flex;pointer-events:none}
+.rail-search-ico svg{width:18px;height:18px}
 .rail-card h2{font-size:20px;margin:0 0 12px}
 .trend{padding:10px 0;border-bottom:1px solid var(--border)}
 .trend:last-child{border-bottom:0}
@@ -214,7 +221,7 @@ body.light .btn-accent{background:#0f1419;color:#fff}
 .tbl .mini{font-size:12px;color:var(--muted)}
 .tbl th{color:var(--muted);font-size:13px}
 .admin-sec{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:16px;margin-top:16px}
-body.light .stat-card,body.light .admin-sec{border-color:#cfd9de;box-shadow:0 1px 2px rgba(15,20,25,.06)}
+body.light .stat-card,body.light .admin-sec,body.light .rail-card{border-color:#cfd9de;box-shadow:0 1px 2px rgba(15,20,25,.06)}
 .admin-sec h2{font-size:19px;border-bottom:1px solid var(--border);padding-bottom:8px}
 
 /* ---------- drawer / mobile ---------- */
@@ -239,7 +246,7 @@ body.light .stat-card,body.light .admin-sec{border-color:#cfd9de;box-shadow:0 1p
 .static-page .lang-switch{margin:12px 0}
 
 /* ---------- responsive ---------- */
-@media (max-width:1100px){.rail{display:none}.sidebar{width:90px}.sidebar .nav-label,.sidebar .mark,.compose-btn .lbl,.side-user .who{display:none}.nav-item{justify-content:center;padding:14px}.compose-btn{padding:14px 0}.side-user{justify-content:center}}
+@media (max-width:1100px){.rail{display:none}.sidebar{width:90px}.sidebar .nav-label,.sidebar .mark,.sidebar .admin-tag,.sidebar .side-foot,.compose-btn .lbl,.side-user .who{display:none}.nav-item{justify-content:center;padding:14px}.compose-btn{padding:14px 0}.side-user{justify-content:center}}
 @media (max-width:700px){
   .sidebar{display:none}
   .main{width:100%;border:0}
