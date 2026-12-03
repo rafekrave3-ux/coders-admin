@@ -133,7 +133,8 @@
       '<td style="white-space:nowrap">' +
       '<button class="btn-ghost" data-susp="' + u.id + '" data-cur="' + (u.suspended ? "1" : "0") + '">' + esc(u.suspended ? t("unsuspend") : t("suspend")) + "</button> " +
       '<button class="btn-ghost" data-ver="' + u.id + '" data-cur="' + (u.verified ? "1" : "0") + '">' + esc(u.verified ? t("unverify") : t("verify")) + "</button> " +
-      (isSelf ? "" : '<button class="btn-ghost" data-adm="' + u.id + '" data-cur="' + (u.is_admin ? "1" : "0") + '">' + esc(u.is_admin ? t("removeAdmin") : t("makeAdmin")) + "</button>") +
+      (isSelf ? "" : '<button class="btn-ghost" data-adm="' + u.id + '" data-cur="' + (u.is_admin ? "1" : "0") + '">' + esc(u.is_admin ? t("removeAdmin") : t("makeAdmin")) + "</button> ") +
+      (isSelf ? "" : '<button class="btn-ghost" data-resetpw="' + u.id + '">' + esc(t("resetPassword")) + "</button>") +
       "</td></tr>";
   }
   function bindUserRows(root) {
@@ -155,6 +156,18 @@
         var to = b.getAttribute("data-cur") !== "1";
         if (!window.confirm(to ? t("confirmMakeAdmin") : t("confirmRemoveAdmin"))) return;
         api("/api/admin/users/" + b.getAttribute("data-adm") + "/admin", { method: "POST", body: { is_admin: to } }).then(render).catch(function (e) { toast(e.message); });
+      };
+    });
+    // Reset password: no email sender exists, so the admin sets a new
+    // password here and tells the user out of band.
+    $$("[data-resetpw]", root).forEach(function (b) {
+      b.onclick = function () {
+        var pw = window.prompt(t("resetPasswordPrompt"));
+        if (pw === null) return; // cancelled
+        if (pw.length < 8) { toast(t("resetPasswordShort")); return; }
+        api("/api/admin/users/" + b.getAttribute("data-resetpw") + "/reset-password", { method: "POST", body: { password: pw } })
+          .then(function () { toast(t("resetPasswordDone")); render(); })
+          .catch(function (e) { toast(e.message); });
       };
     });
   }

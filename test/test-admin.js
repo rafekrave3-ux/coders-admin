@@ -129,6 +129,20 @@ async function main() {
     const rm = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/admin`, adminToken, { is_admin: false });
     check('panel: remove admin role', rm.status === 200 && rm.json?.user?.is_admin === false);
 
+    // --- reset password through the proxy ---
+    const resetUser = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/reset-password`, userToken, { password: 'resetpass1' });
+    check('panel: non-admin cannot reset passwords (403)', resetUser.status === 403);
+    const resetShort = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/reset-password`, adminToken, { password: 'short' });
+    check('panel: reset password under 8 chars rejected (400)', resetShort.status === 400);
+    const resetOk = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/reset-password`, adminToken, { password: 'layla-reset-1' });
+    check('panel: admin resets a user password', resetOk.status === 200 && resetOk.json?.user?.id === laylaId);
+    const loginReset = await api(MAIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Layla Test', email: 'layla-test@gmail.com', password: 'layla-reset-1' });
+    check('user signs in with the reset password', loginReset.status === 200 && !!loginReset.json?.token);
+    const loginOld = await api(MAIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Layla Test', email: 'layla-test@gmail.com', password: 'laylapass1' });
+    check('old password stops working after reset', loginOld.status === 401);
+    const resetBack = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/reset-password`, adminToken, { password: 'laylapass1' });
+    check('panel: password restored for later tests', resetBack.status === 200);
+
     // --- content for moderation: posts, reports, verifications ---
     const p1 = await api(MAIN_BASE, 'POST', '/api/posts', userToken, { type: 'text', content: 'test post for moderation #test' });
     check('test post created', p1.status === 201);
@@ -172,6 +186,7 @@ async function main() {
     check('admin panel homepage loads', adminHome.status === 200 && adminHome.text.includes('لوحة تحكم كودرز'));
     const adminJs = await api(ADMIN_BASE, 'GET', '/app.js', null);
     check('admin panel JS calls the admin API', adminJs.status === 200 && adminJs.text.includes('/api/admin/overview'));
+    check('admin panel JS has the reset-password action', adminJs.text.includes('/reset-password') && adminJs.text.includes('data-resetpw'));
   } finally {
     mainServer.kill();
     adminServer.kill();
