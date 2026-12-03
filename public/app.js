@@ -22,6 +22,12 @@
   };
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  // Roles: 'admin' (everything) or 'moderator' (content moderation only).
+  // is_admin stays the source of truth for admins; role is the display
+  // value and the moderator flag.
+  function userRole(u) { return !u ? "user" : (u.is_admin ? "admin" : (u.role || "user")); }
+  function isAdmin() { return userRole(state.user) === "admin"; }
+  function canModerate() { return userRole(state.user) !== "user"; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function escAttr(s) { return esc(s); }
   function t(k) { var d = I18N[state.lang] || I18N.ar; return d[k] !== undefined ? d[k] : (I18N.ar[k] !== undefined ? I18N.ar[k] : k); }
@@ -66,7 +72,7 @@
       // no admin account exists with that email.
       throw new Error(t("loginNoAccount"));
     }
-    if (!u.is_admin) throw new Error(t("loginNoAdmin"));
+    if (userRole(u) === "user") throw new Error(t("loginNoAdmin"));
     state.token = d.token; state.user = u;
     localStorage.setItem("coders_admin_token", d.token);
     location.hash = "#/overview";
@@ -75,7 +81,7 @@
     if (!state.token) return false;
     try {
       var d = await api("/api/session");
-      if (!d.user || !d.user.is_admin) { logout(); return false; }
+      if (!d.user || userRole(d.user) === "user") { logout(); return false; }
       state.user = d.user;
       return true;
     } catch (e) { state.token = null; localStorage.removeItem("coders_admin_token"); return false; }
@@ -94,11 +100,13 @@
   function layout(title, bodyHtml) {
     var items = [
       { v: "overview", label: t("overview") },
-      { v: "users", label: t("users") },
+      { v: "analytics", label: t("analytics"), adminOnly: true },
+      { v: "users", label: t("users"), adminOnly: true },
       { v: "reports", label: t("reports") },
-      { v: "verifications", label: t("verifications") },
-      { v: "posts", label: t("posts") }
-    ];
+      { v: "verifications", label: t("verifications"), adminOnly: true },
+      { v: "posts", label: t("posts") },
+      { v: "audit", label: t("auditLog"), adminOnly: true }
+    ].filter(function (it) { return !it.adminOnly || isAdmin(); });
     var nav = items.map(function (it) {
       return '<button class="nav-item' + (state.view === it.v ? " active" : "") + '" data-nav="' + it.v + '"><span class="nav-label">' + esc(it.label) + "</span></button>";
     }).join("");
@@ -124,16 +132,23 @@
       card(s.pendingVerifications, t("statPendingVerif")) + card(s.openReports, t("statReports")) + "</div>";
   }
   function userRow(u) {
-    var badges = (u.is_admin ? ' <span class="badge badge-paid">' + esc(t("adminBadge")) + "</span>" : "") +
+    var role = userRole(u);
+    var badges = (role === "admin" ? ' <span class="badge badge-paid">' + esc(t("adminBadge")) + "</span>" : "") +
+      (role === "moderator" ? ' <span class="badge badge-ai">' + esc(t("moderatorBadge")) + "</span>" : "") +
       (u.verified ? ' <span class="badge badge-ai">' + esc(t("verifiedBadge")) + "</span>" : "") +
       (u.suspended ? ' <span class="badge badge-danger">' + esc(t("suspendedBadge")) + "</span>" : "");
     var isSelf = state.user && u.id === state.user.id;
+    var roleSel = isSelf ? "" :
+      '<select data-role="' + u.id + '" data-cur="' + esc(role) + '" style="max-width:130px">' +
+      [["user", t("roleUser")], ["moderator", t("roleModerator")], ["admin", t("roleAdmin")]].map(function (o) {
+        return '<option value="' + o[0] + '"' + (role === o[0] ? " selected" : "") + ">" + esc(o[1]) + "</option>";
+      }).join("") + "</select> ";
     return "<tr><td><div class=\"bold\">" + esc(u.name) + "</div><div class=\"mini\">@" + esc(u.handle) + " • " + esc(u.email || "") + badges + "</div></td>" +
       "<td>" + (u.followers || 0) + " / " + (u.posts || 0) + "</td>" +
       '<td style="white-space:nowrap">' +
+      roleSel +
       '<button class="btn-ghost" data-susp="' + u.id + '" data-cur="' + (u.suspended ? "1" : "0") + '">' + esc(u.suspended ? t("unsuspend") : t("suspend")) + "</button> " +
       '<button class="btn-ghost" data-ver="' + u.id + '" data-cur="' + (u.verified ? "1" : "0") + '">' + esc(u.verified ? t("unverify") : t("verify")) + "</button> " +
-      (isSelf ? "" : '<button class="btn-ghost" data-adm="' + u.id + '" data-cur="' + (u.is_admin ? "1" : "0") + '">' + esc(u.is_admin ? t("removeAdmin") : t("makeAdmin")) + "</button> ") +
       (isSelf ? "" : '<button class="btn-ghost" data-resetpw="' + u.id + '">' + esc(t("resetPassword")) + "</button>") +
       "</td></tr>";
   }
@@ -151,11 +166,14 @@
         api("/api/admin/users/" + b.getAttribute("data-ver") + "/verify", { method: "POST", body: { verified: b.getAttribute("data-cur") !== "1" } }).then(render).catch(function (e) { toast(e.message); });
       };
     });
-    $$("[data-adm]", root).forEach(function (b) {
-      b.onclick = function () {
-        var to = b.getAttribute("data-cur") !== "1";
-        if (!window.confirm(to ? t("confirmMakeAdmin") : t("confirmRemoveAdmin"))) return;
-        api("/api/admin/users/" + b.getAttribute("data-adm") + "/admin", { method: "POST", body: { is_admin: to } }).then(render).catch(function (e) { toast(e.message); });
+    $$("[data-role]", root).forEach(function (sel) {
+      sel.onchange = function () {
+        var role = sel.value;
+        var cur = sel.getAttribute("data-cur");
+        if (role === cur) return;
+        if (!window.confirm(t("confirmRoleChange"))) { sel.value = cur; return; }
+        api("/api/admin/users/" + sel.getAttribute("data-role") + "/role", { method: "POST", body: { role: role } })
+          .then(render).catch(function (e) { toast(e.message); sel.value = cur; });
       };
     });
     // Reset password: no email sender exists, so the admin sets a new
@@ -210,7 +228,7 @@
     try {
       var ov = await api("/api/admin/overview");
       var reports = await api("/api/admin/reports?status=open");
-      var verifs = await api("/api/admin/verifications?status=pending");
+      var verifs = isAdmin() ? await api("/api/admin/verifications?status=pending") : { requests: [] };
       var s = ov.stats || {};
       layout(t("overview"),
         statCards(s) +
@@ -219,12 +237,107 @@
           return '<div class="post"><div class="post-body"><div class="bold">' + esc(r.reporter ? r.reporter.name : "") + " → " + esc(r.reportedUser ? r.reportedUser.name : ("#" + (r.post_id || ""))) + '</div><div class="small">' + esc(r.reason || "") + "</div></div></div>";
         }).join("") || '<p class="muted">' + esc(t("none")) + "</p>") +
         ' <a href="#/reports">' + esc(t("viewAll")) + " →</a></div>" +
-        '<div class="admin-sec"><h2>' + esc(t("pendingVerifTitle")) + '</h2>' +
-        ((verifs.requests || []).slice(0, 5).map(function (r) {
-          return '<div class="post"><div class="post-body"><div class="bold">' + esc(r.user ? r.user.name : "") + ' <span class="muted">@' + esc(r.user ? r.user.handle : "") + "</span></div><div class=\"small\">" + esc(r.category || "") + " — " + esc(r.reason || "") + "</div></div></div>";
-        }).join("") || '<p class="muted">' + esc(t("none")) + "</p>") +
-        ' <a href="#/verifications">' + esc(t("viewAll")) + " →</a></div>");
+        (isAdmin() ?
+          '<div class="admin-sec"><h2>' + esc(t("pendingVerifTitle")) + '</h2>' +
+          ((verifs.requests || []).slice(0, 5).map(function (r) {
+            return '<div class="post"><div class="post-body"><div class="bold">' + esc(r.user ? r.user.name : "") + ' <span class="muted">@' + esc(r.user ? r.user.handle : "") + "</span></div><div class=\"small\">" + esc(r.category || "") + " — " + esc(r.reason || "") + "</div></div></div>";
+          }).join("") || '<p class="muted">' + esc(t("none")) + "</p>") +
+          ' <a href="#/verifications">' + esc(t("viewAll")) + " →</a></div>" : ""));
     } catch (e) { layout(t("overview"), '<p class="err-msg">' + esc(e.message) + "</p>"); }
+  }
+  /* ---------- analytics: SVG charts, no external libs ---------- */
+  function barChart(days, keyA, keyB, labelA, labelB) {
+    var W = 640, H = 220, padL = 36, padB = 22, padT = 12;
+    var max = 1;
+    days.forEach(function (d) { max = Math.max(max, d[keyA] || 0, d[keyB] || 0); });
+    var iw = W - padL - 8, ih = H - padT - padB;
+    var bw = Math.min(14, iw / days.length / 2 - 2);
+    var step = iw / days.length;
+    var out = ['<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img">'];
+    for (var g = 0; g <= 4; g++) {
+      var gy = padT + ih - (ih * g / 4);
+      var gv = Math.round(max * g / 4);
+      out.push('<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - 8) + '" y2="' + gy + '" stroke="#2f3336" stroke-width="1"/>');
+      out.push('<text x="' + (padL - 6) + '" y="' + (gy + 4) + '" font-size="11" fill="#71767b" text-anchor="end">' + gv + '</text>');
+    }
+    days.forEach(function (d, i) {
+      var x = padL + i * step + (step - bw * 2 - 3) / 2;
+      var ha = (d[keyA] || 0) / max * ih, hb = (d[keyB] || 0) / max * ih;
+      out.push('<rect x="' + x.toFixed(1) + '" y="' + (padT + ih - ha).toFixed(1) + '" width="' + bw + '" height="' + ha.toFixed(1) + '" rx="2" fill="#1d9bf0"><title>' + esc(d.date + ": " + labelA + " " + (d[keyA] || 0)) + '</title></rect>');
+      out.push('<rect x="' + (x + bw + 3).toFixed(1) + '" y="' + (padT + ih - hb).toFixed(1) + '" width="' + bw + '" height="' + hb.toFixed(1) + '" rx="2" fill="#7c3aed"><title>' + esc(d.date + ": " + labelB + " " + (d[keyB] || 0)) + '</title></rect>');
+      if (i % 5 === 0 || i === days.length - 1) {
+        out.push('<text x="' + (padL + i * step + step / 2).toFixed(1) + '" y="' + (H - 6) + '" font-size="10" fill="#71767b" text-anchor="middle">' + esc(d.date.slice(5)) + '</text>');
+      }
+    });
+    out.push('</svg>');
+    return out.join("");
+  }
+  function lineChart(days, keyA, keyB, labelA, labelB) {
+    var W = 640, H = 160, padL = 36, padB = 22, padT = 12;
+    var max = 1;
+    days.forEach(function (d) { max = Math.max(max, d[keyA] || 0, d[keyB] || 0); });
+    var iw = W - padL - 8, ih = H - padT - padB;
+    function pts(key) {
+      return days.map(function (d, i) {
+        var x = padL + iw * i / Math.max(1, days.length - 1);
+        var y = padT + ih - (d[key] || 0) / max * ih;
+        return x.toFixed(1) + "," + y.toFixed(1);
+      }).join(" ");
+    }
+    var out = ['<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img">'];
+    for (var g = 0; g <= 3; g++) {
+      var gy = padT + ih - (ih * g / 3);
+      out.push('<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - 8) + '" y2="' + gy + '" stroke="#2f3336" stroke-width="1"/>');
+      out.push('<text x="' + (padL - 6) + '" y="' + (gy + 4) + '" font-size="11" fill="#71767b" text-anchor="end">' + Math.round(max * g / 3) + '</text>');
+    }
+    out.push('<polyline points="' + pts(keyA) + '" fill="none" stroke="#1d9bf0" stroke-width="2"/>');
+    out.push('<polyline points="' + pts(keyB) + '" fill="none" stroke="#ec4899" stroke-width="2"/>');
+    out.push('</svg>');
+    return out.join("");
+  }
+  async function renderAnalytics() {
+    layout(t("analytics"), '<div class="muted">' + esc(t("loading")) + "</div>");
+    try {
+      var d = await api("/api/admin/analytics?days=30");
+      var days = d.days || [], tot = d.totals || {};
+      function sum(k) { var s = 0; days.forEach(function (x) { s += x[k] || 0; }); return s; }
+      layout(t("analytics"),
+        '<div class="stat-grid">' +
+        '<div class="stat-card"><div class="num">' + esc(String(sum("users"))) + '</div><div class="lbl">' + esc(t("statNewUsers")) + '</div></div>' +
+        '<div class="stat-card"><div class="num">' + esc(String(sum("posts"))) + '</div><div class="lbl">' + esc(t("statNewPosts")) + '</div></div>' +
+        '<div class="stat-card"><div class="num">' + esc(String(sum("reactions"))) + '</div><div class="lbl">' + esc(t("statReactionsPeriod")) + '</div></div>' +
+        '<div class="stat-card"><div class="num">' + esc(String(sum("comments"))) + '</div><div class="lbl">' + esc(t("statCommentsPeriod")) + '</div></div>' +
+        '<div class="stat-card"><div class="num">' + esc(String(tot.users || 0)) + '</div><div class="lbl">' + esc(t("statUsers")) + '</div></div>' +
+        '</div>' +
+        '<div class="admin-sec"><h2>' + esc(t("chartDaily")) + '</h2>' +
+        '<div class="muted small" style="margin-bottom:8px"><span style="color:#1d9bf0">■</span> ' + esc(t("chartUsers")) + ' &nbsp; <span style="color:#7c3aed">■</span> ' + esc(t("chartPosts")) + '</div>' +
+        barChart(days, "users", "posts", t("chartUsers"), t("chartPosts")) + '</div>' +
+        '<div class="admin-sec"><h2>' + esc(t("chartEngagement")) + '</h2>' +
+        '<div class="muted small" style="margin-bottom:8px"><span style="color:#1d9bf0">—</span> ' + esc(t("chartReactions")) + ' &nbsp; <span style="color:#ec4899">—</span> ' + esc(t("chartComments")) + '</div>' +
+        lineChart(days, "reactions", "comments", t("chartReactions"), t("chartComments")) + '</div>');
+    } catch (e) { layout(t("analytics"), '<p class="err-msg">' + esc(e.message) + "</p>"); }
+  }
+  /* ---------- audit log ---------- */
+  var AUDIT_LABELS = {
+    role_change: "auditRoleChange", suspend: "auditSuspend", unsuspend: "auditUnsuspend",
+    verify: "auditVerify", unverify: "auditUnverify", password_reset: "auditPasswordReset",
+    report_dismiss: "auditReportDismiss", report_delete_post: "auditReportDeletePost",
+    verification_approve: "auditVerifApprove", verification_reject: "auditVerifReject",
+    post_delete: "auditPostDelete"
+  };
+  async function renderAudit() {
+    layout(t("auditLog"), '<div id="audit-list"><div class="muted">' + esc(t("loading")) + "</div></div>");
+    var list = $("#audit-list");
+    try {
+      var d = await api("/api/admin/audit-log?limit=50");
+      list.innerHTML = '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>' + esc(t("auditTime")) + "</th><th>" + esc(t("auditAdmin")) + "</th><th>" + esc(t("auditAction")) + "</th><th>" + esc(t("auditTarget")) + "</th></tr></thead><tbody>" +
+        ((d.entries || []).map(function (e) {
+          var lbl = AUDIT_LABELS[e.action] ? t(AUDIT_LABELS[e.action]) : e.action;
+          var target = (e.target_type || "") + (e.target_id != null ? " #" + e.target_id : "");
+          return "<tr><td>" + esc(fmtTime(e.created_at)) + "</td><td>" + esc(e.admin ? e.admin.name : "—") + (e.admin ? ' <span class="muted small">@' + esc(e.admin.handle) + "</span>" : "") + "</td><td>" + esc(lbl) + "</td><td>" + esc(target) + "</td></tr>";
+        }).join("") || "") + "</tbody></table></div>" +
+        ((d.entries || []).length ? "" : '<p class="muted">' + esc(t("noResults")) + "</p>");
+    } catch (e) { list.innerHTML = '<p class="err-msg">' + esc(e.message) + "</p>"; }
   }
   async function renderUsers() {
     layout(t("users"), '<div class="admin-sec"><input id="users-q" type="text" placeholder="' + escAttr(t("searchUsersPh")) + '" value="' + escAttr(state.usersQ) + '"><div id="users-list" style="margin-top:12px"><div class="muted">' + esc(t("loading")) + "</div></div></div>");
@@ -323,7 +436,7 @@
   function route() {
     var h = (location.hash || "#/overview").replace(/^#\/?/, "");
     var view = h.split("/")[0] || "overview";
-    if (["overview", "users", "reports", "verifications", "posts", "login"].indexOf(view) < 0) view = "overview";
+    if (["overview", "analytics", "users", "reports", "verifications", "posts", "audit", "login"].indexOf(view) < 0) view = "overview";
     state.view = view;
   }
   async function render() {
@@ -332,11 +445,18 @@
     if (state.view === "login" || !state.token) { renderLogin(); return; }
     var ok = await bootSession();
     if (!ok) { renderLogin(); return; }
+    // Moderators only get overview / reports / posts — anything else
+    // bounces back to the overview (the server 403s those calls too).
+    if (!isAdmin() && ["users", "verifications", "analytics", "audit"].indexOf(state.view) >= 0) {
+      location.hash = "#/overview"; state.view = "overview";
+    }
     if (state.view === "overview") renderOverview();
+    else if (state.view === "analytics") renderAnalytics();
     else if (state.view === "users") renderUsers();
     else if (state.view === "reports") renderReports();
     else if (state.view === "verifications") renderVerifications();
     else if (state.view === "posts") renderPosts();
+    else if (state.view === "audit") renderAudit();
     else renderOverview();
   }
   window.addEventListener("hashchange", render);

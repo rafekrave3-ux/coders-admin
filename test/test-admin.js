@@ -177,6 +177,30 @@ async function main() {
     const gone2 = await api(MAIN_BASE, 'GET', `/api/posts/${p2.json.post.id}`, adminToken);
     check('admin-deleted post is gone', gone2.status === 404);
 
+    // --- roles / analytics / audit log through the proxy ---
+    const badRole = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/role`, adminToken, { role: 'owner' });
+    check('panel: invalid role rejected (400)', badRole.status === 400);
+    const mkMod = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/role`, adminToken, { role: 'moderator' });
+    check('panel: make user moderator', mkMod.status === 200 && mkMod.json?.user?.role === 'moderator' && mkMod.json?.user?.is_admin === false, JSON.stringify(mkMod.json));
+    const modOv = await api(ADMIN_BASE, 'GET', '/api/admin/overview', userToken);
+    check('panel: moderator can open overview', modOv.status === 200);
+    const modRep = await api(ADMIN_BASE, 'GET', '/api/admin/reports', userToken);
+    check('panel: moderator can list reports', modRep.status === 200);
+    const modUsers = await api(ADMIN_BASE, 'GET', '/api/admin/users', userToken);
+    check('panel: moderator cannot list users (403)', modUsers.status === 403);
+    const modAn = await api(ADMIN_BASE, 'GET', '/api/admin/analytics', userToken);
+    check('panel: moderator cannot open analytics (403)', modAn.status === 403);
+    const modAudit = await api(ADMIN_BASE, 'GET', '/api/admin/audit-log', userToken);
+    check('panel: moderator cannot open audit log (403)', modAudit.status === 403);
+    const analytics = await api(ADMIN_BASE, 'GET', '/api/admin/analytics?days=30', adminToken);
+    check('panel: analytics returns 30 days + totals', analytics.status === 200 && analytics.json?.days?.length === 30 && typeof analytics.json?.totals?.users === 'number', JSON.stringify(analytics.json?.totals));
+    const auditLog = await api(ADMIN_BASE, 'GET', '/api/admin/audit-log', adminToken);
+    check('panel: audit log records moderator promotion', auditLog.status === 200 && auditLog.json?.entries?.some((e) => e.action === 'role_change' && e.target_id === laylaId), JSON.stringify(auditLog.json?.entries?.slice(0, 3)));
+    const rmMod = await api(ADMIN_BASE, 'POST', `/api/admin/users/${laylaId}/role`, adminToken, { role: 'user' });
+    check('panel: demote moderator to user', rmMod.status === 200 && rmMod.json?.user?.role === 'user');
+    const laylaNoMod = await api(ADMIN_BASE, 'GET', '/api/admin/overview', userToken);
+    check('panel: demoted moderator loses overview access (403)', laylaNoMod.status === 403);
+
     // --- main site serves zero admin UI ---
     const mainJs = await api(MAIN_BASE, 'GET', '/app.js', null);
     check('main site JS has no admin API calls', mainJs.status === 200 && !mainJs.text.includes('/api/admin'));
@@ -187,6 +211,10 @@ async function main() {
     const adminJs = await api(ADMIN_BASE, 'GET', '/app.js', null);
     check('admin panel JS calls the admin API', adminJs.status === 200 && adminJs.text.includes('/api/admin/overview'));
     check('admin panel JS has the reset-password action', adminJs.text.includes('/reset-password') && adminJs.text.includes('data-resetpw'));
+    check('admin panel JS has analytics + audit views', adminJs.text.includes('/api/admin/analytics') && adminJs.text.includes('/api/admin/audit-log') && adminJs.text.includes('barChart'));
+    check('admin panel JS has the role select', adminJs.text.includes('data-role') && adminJs.text.includes('/role'));
+    const adminI18n = await api(ADMIN_BASE, 'GET', '/i18n.js', null);
+    check('admin panel i18n has analytics + audit strings', adminI18n.status === 200 && adminI18n.text.includes('auditLog') && adminI18n.text.includes('roleModerator'));
   } finally {
     mainServer.kill();
     adminServer.kill();
