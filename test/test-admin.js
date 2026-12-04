@@ -169,6 +169,29 @@ async function main() {
     const prof = await api(MAIN_BASE, 'GET', '/api/profile/layla_test', adminToken);
     check('approved user is verified', prof.json?.profile?.verified === true);
 
+    // --- companies: gold-badge verification through the proxy ---
+    const seedCo = await api(MAIN_BASE, 'GET', '/api/companies/coders', adminToken);
+    check('seed company Coders exists and is verified (gold)', seedCo.status === 200 && seedCo.json?.company?.verified === true && seedCo.json?.company?.owner_id === 1, JSON.stringify(seedCo.json?.company));
+    const c1 = await api(MAIN_BASE, 'POST', '/api/companies', userToken, { name: 'Acme Test', handle: 'acme_test', bio: 'Test company', industry: 'Software', size: '11-50' });
+    check('test company created on main site', c1.status === 201 && c1.json?.company?.handle === 'acme_test', JSON.stringify(c1.json));
+    const compId = c1.json.company.id;
+    const cReq = await api(MAIN_BASE, 'POST', '/api/companies/acme_test/request-verification', userToken);
+    check('owner requests company verification', cReq.status === 200 && cReq.json?.company?.verification_requested === true);
+    const cListUser = await api(ADMIN_BASE, 'GET', '/api/admin/companies?status=pending', userToken);
+    check('panel: non-admin cannot list admin companies (403)', cListUser.status === 403);
+    const cList = await api(ADMIN_BASE, 'GET', '/api/admin/companies?status=pending', adminToken);
+    check('panel: pending company verifications listed', cList.status === 200 && cList.json?.companies?.some((c) => c.handle === 'acme_test' && c.verification_requested === true), JSON.stringify(cList.json));
+    const cApprove = await api(ADMIN_BASE, 'POST', `/api/admin/companies/${compId}/verify`, adminToken, {});
+    check('panel: approve company verification (gold)', cApprove.status === 200 && cApprove.json?.company?.verified === true);
+    const cGet = await api(MAIN_BASE, 'GET', '/api/companies/acme_test', adminToken);
+    check('approved company is verified', cGet.json?.company?.verified === true);
+    const c2 = await api(MAIN_BASE, 'POST', '/api/companies', userToken, { name: 'Beta Test', handle: 'beta_test' });
+    await api(MAIN_BASE, 'POST', '/api/companies/beta_test/request-verification', userToken);
+    const cReject = await api(ADMIN_BASE, 'POST', `/api/admin/companies/${c2.json.company.id}/reject-verification`, adminToken, {});
+    check('panel: reject company verification', cReject.status === 200 && cReject.json?.company?.verified === false);
+    const c2Get = await api(MAIN_BASE, 'GET', '/api/companies/beta_test', adminToken);
+    check('rejected company is not pending anymore', c2Get.json?.company?.verification_requested === false);
+
     const p2 = await api(MAIN_BASE, 'POST', '/api/posts', userToken, { type: 'text', content: 'second test post for admin delete' });
     const posts = await api(ADMIN_BASE, 'GET', '/api/admin/posts?limit=50', adminToken);
     check('panel: admin posts list', posts.status === 200 && posts.json?.posts?.some((p) => p.id === p2.json.post.id));
@@ -220,7 +243,9 @@ async function main() {
     const adminCss = await api(ADMIN_BASE, 'GET', '/style.css', null);
     check('admin CSS: stat cards + sections have visible borders', adminCss.status === 200 && adminCss.text.includes('.stat-card{background:var(--surface2);border:1px solid var(--border)') && adminCss.text.includes('.admin-sec{background:var(--surface2);border:1px solid var(--border)'));
     check('admin CSS: X-style black/white primary button', adminCss.text.includes('.btn-accent{background:#e7e9ea;color:#000') && adminCss.text.includes('body.light .btn-accent{background:#0f1419'));
-    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=6') && adminHome.text.includes('/style.css?v=6'));
+    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=7') && adminHome.text.includes('/style.css?v=7') && adminHome.text.includes('/i18n.js?v=7') && adminHome.text.includes('/assets.js?v=7'));
+    check('admin panel JS has the companies tab + verify/reject actions', adminJs.text.includes('renderCompanies') && adminJs.text.includes('/api/admin/companies') && adminJs.text.includes('data-cver') && adminJs.text.includes('/reject-verification') && adminJs.text.includes('goldBadgeHtml') && adminJs.text.includes('t("companies")'));
+    check('admin CSS: gold badge for verified companies', adminCss.text.includes('.g-badge') && adminCss.text.includes('color:#d4a017'));
     check('admin panel opens dark like X (theme key reset)', adminJs.text.includes('coders_admin_theme_v2'));
     check('admin overview chart is 7 days with legend + theme-aware grid', adminJs.text.includes('analytics?days=7') && adminJs.text.includes('style="stroke:var(--border)"') && adminJs.text.includes('chartReactions'));
     check('admin panel has X Analytics shell: top header + tabs + wide content', adminJs.text.includes('x-header') && adminJs.text.includes('x-tabs') && adminJs.text.includes('x-main') && adminJs.text.includes('class="tab'));
@@ -228,6 +253,7 @@ async function main() {
     check('admin panel JS has the role select', adminJs.text.includes('data-role') && adminJs.text.includes('/role'));
     const adminI18n = await api(ADMIN_BASE, 'GET', '/i18n.js', null);
     check('admin panel i18n has analytics + audit strings', adminI18n.status === 200 && adminI18n.text.includes('auditLog') && adminI18n.text.includes('roleModerator') && adminI18n.text.includes('overviewChart'));
+    check('admin panel i18n has company strings', adminI18n.status === 200 && adminI18n.text.includes('companies') && adminI18n.text.includes('auditCompanyVerify') && adminI18n.text.includes('companyOwner'));
     check('admin CSS: X Analytics shell + 5-column metric cards', adminCss.status === 200 && adminCss.text.includes('.x-header') && adminCss.text.includes('.x-tabs') && adminCss.text.includes('grid-template-columns:repeat(5,1fr)'));
   } finally {
     mainServer.kill();

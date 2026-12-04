@@ -18,6 +18,7 @@
     usersQ: "", usersData: null,
     reportsFilter: "open", reportsData: null,
     verifFilter: "pending", verifData: null,
+    compFilter: "pending", compData: null,
     postsData: null, overviewData: null,
     analyticsDays: 7
   };
@@ -97,6 +98,7 @@
       { v: "users", label: t("users"), adminOnly: true },
       { v: "reports", label: t("reports") },
       { v: "verifications", label: t("verifications"), adminOnly: true },
+      { v: "companies", label: t("companies"), adminOnly: true },
       { v: "posts", label: t("posts") },
       { v: "audit", label: t("auditLog"), adminOnly: true }
     ].filter(function (it) { return !it.adminOnly || isAdmin(); });
@@ -356,8 +358,14 @@
     verify: "auditVerify", unverify: "auditUnverify", password_reset: "auditPasswordReset",
     report_dismiss: "auditReportDismiss", report_delete_post: "auditReportDeletePost",
     verification_approve: "auditVerifApprove", verification_reject: "auditVerifReject",
+    company_verify: "auditCompanyVerify", company_verification_reject: "auditCompanyVerifReject",
     post_delete: "auditPostDelete"
   };
+  /* Gold badge for verified companies (same X-organizations check as the
+     main site, gold instead of the blue user badge). */
+  function goldBadgeHtml() {
+    return '<svg class="g-badge" viewBox="0 0 24 24" style="width:16px;height:16px;vertical-align:-3px"><path fill="currentColor" d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.2 2.9.81 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34zm-11.71 4.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-4.8 1.41 1.42-6.14 6.28z"/></svg>';
+  }
   async function renderAudit() {
     layout(t("auditLog"), '<div id="audit-list"><div class="muted">' + esc(t("loading")) + "</div></div>");
     var list = $("#audit-list");
@@ -445,6 +453,34 @@
     $("#ver-filter").onchange = function (e) { state.verifFilter = e.target.value; load(); };
     load();
   }
+  async function renderCompanies() {
+    var sel = '<select id="comp-filter" style="max-width:220px">' +
+      [["pending", t("statusPending")], ["", t("statusAll")]].map(function (o) {
+        return '<option value="' + o[0] + '"' + (state.compFilter === o[0] ? " selected" : "") + ">" + esc(o[1]) + "</option>";
+      }).join("") + "</select>";
+    layout(t("companies"), '<div class="admin-sec"><label>' + esc(t("filterStatus")) + "</label>" + sel + '<div id="comp-list" style="margin-top:12px"><div class="muted">' + esc(t("loading")) + "</div></div></div>");
+    var list = $("#comp-list");
+    async function load() {
+      try {
+        var d = await api("/api/admin/companies" + (state.compFilter ? "?status=" + state.compFilter : ""));
+        list.innerHTML = ((d.companies || []).map(function (c) {
+          return '<div class="post"><div class="post-body"><div class="bold">' + esc(c.name) + " " + (c.verified ? goldBadgeHtml() : "") + ' <span class="muted">@' + esc(c.handle) + "</span></div>" +
+            '<div class="small">' + esc(c.bio || "") + (c.industry ? " • " + esc(c.industry) : "") + " • " + esc(t("companyOwner")) + ": " + esc(c.owner ? c.owner.name : "") + " • " + esc(c.verification_requested ? t("statusPending") : (c.verified ? t("companyVerified") : t("statusAll"))) + "</div>" +
+            (c.verification_requested ? '<div style="margin-top:8px"><button class="btn-accent" data-cver="' + c.id + ':verify">' + esc(t("approve")) + '</button> <button class="btn-ghost" data-cver="' + c.id + ':reject">' + esc(t("reject")) + "</button></div>" : "") +
+            "</div></div>";
+        }).join("") || '<p class="muted">' + esc(t("noResults")) + "</p>");
+        $$("[data-cver]", list).forEach(function (b) {
+          b.onclick = function () {
+            var parts = b.getAttribute("data-cver").split(":");
+            var ep = parts[1] === "verify" ? "/verify" : "/reject-verification";
+            api("/api/admin/companies/" + parts[0] + ep, { method: "POST" }).then(render).catch(function (e) { toast(e.message); });
+          };
+        });
+      } catch (e) { list.innerHTML = '<p class="err-msg">' + esc(e.message) + "</p>"; }
+    }
+    $("#comp-filter").onchange = function (e) { state.compFilter = e.target.value; load(); };
+    load();
+  }
   async function renderPosts() {
     layout(t("posts"), '<div id="posts-list"><div class="muted">' + esc(t("loading")) + "</div></div>");
     var list = $("#posts-list");
@@ -469,7 +505,7 @@
   function route() {
     var h = (location.hash || "#/overview").replace(/^#\/?/, "");
     var view = h.split("/")[0] || "overview";
-    if (["overview", "analytics", "users", "reports", "verifications", "posts", "audit", "login"].indexOf(view) < 0) view = "overview";
+    if (["overview", "analytics", "users", "reports", "verifications", "companies", "posts", "audit", "login"].indexOf(view) < 0) view = "overview";
     state.view = view;
   }
   async function render() {
@@ -480,7 +516,7 @@
     if (!ok) { renderLogin(); return; }
     // Moderators only get overview / reports / posts — anything else
     // bounces back to the overview (the server 403s those calls too).
-    if (!isAdmin() && ["users", "verifications", "analytics", "audit"].indexOf(state.view) >= 0) {
+    if (!isAdmin() && ["users", "verifications", "companies", "analytics", "audit"].indexOf(state.view) >= 0) {
       location.hash = "#/overview"; state.view = "overview";
     }
     if (state.view === "overview") renderOverview();
@@ -488,6 +524,7 @@
     else if (state.view === "users") renderUsers();
     else if (state.view === "reports") renderReports();
     else if (state.view === "verifications") renderVerifications();
+    else if (state.view === "companies") renderCompanies();
     else if (state.view === "posts") renderPosts();
     else if (state.view === "audit") renderAudit();
     else renderOverview();

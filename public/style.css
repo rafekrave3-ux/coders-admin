@@ -286,6 +286,8 @@ body.light .stat-card,body.light .admin-sec,body.light .rail-card{border-color:#
 .side-foot a{display:inline-block;margin-top:6px}
 .admin-tag{font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:2px 8px;margin-inline-start:6px}
 .badge-danger{background:var(--red-soft);color:var(--red)}
+/* Gold badge for verified companies (X organizations style). */
+.g-badge{color:#d4a017;flex:none}
 .sidebar{display:flex;flex-direction:column}
 @media (max-width:700px){
   .topbar{flex-wrap:wrap}
