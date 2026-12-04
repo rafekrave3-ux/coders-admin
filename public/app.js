@@ -20,6 +20,7 @@
     verifFilter: "pending", verifData: null,
     compFilter: "pending", compData: null,
     postsData: null, overviewData: null,
+    adminNotifs: null, adminNotifsOpen: false,
     analyticsDays: 7
   };
   function $(s, r) { return (r || document).querySelector(s); }
@@ -99,6 +100,7 @@
       { v: "reports", label: t("reports") },
       { v: "verifications", label: t("verifications"), adminOnly: true },
       { v: "companies", label: t("companies"), adminOnly: true },
+      { v: "announcements", label: t("announcements"), adminOnly: true },
       { v: "posts", label: t("posts") },
       { v: "audit", label: t("auditLog"), adminOnly: true }
     ].filter(function (it) { return !it.adminOnly || isAdmin(); });
@@ -110,6 +112,8 @@
       '<header class="x-header">' +
       '<img class="x-logo" src="' + escAttr(A.mascot || "") + '" alt="Koby"><span class="x-title">كودرز<b>&lt;/&gt;</b></span><span class="admin-tag">' + esc(t("appTitle")) + '</span>' +
       '<span class="x-spacer"></span>' +
+      '<span class="admin-bell-wrap"><button class="btn-ghost admin-bell" id="tb-bell" title="' + escAttr(t("adminNotifBell")) + '">' + BELL_SVG + '<span class="admin-bell-badge hidden" id="tb-bell-badge"></span></button>' +
+      '<div class="admin-bell-drop hidden" id="tb-bell-drop"></div></span>' +
       '<span class="x-account"><img src="' + escAttr(avatar) + '" alt=""><span class="who"><span class="bold">' + esc(state.user ? state.user.name : "") + '</span><br><span class="muted small">@' + esc(state.user ? state.user.handle : "") + "</span></span></span>" +
       '<button class="btn-ghost" id="tb-theme">' + esc(state.theme === "dark" ? t("light") : t("dark")) + '</button>' +
       '<button class="btn-ghost" id="tb-lang">' + esc(state.lang === "ar" ? "English" : "العربية") + '</button>' +
@@ -121,6 +125,62 @@
     $("#tb-theme").onclick = function () { state.theme = state.theme === "dark" ? "light" : "dark"; render(); };
     $("#tb-lang").onclick = function () { state.lang = state.lang === "ar" ? "en" : "ar"; render(); };
     $("#tb-logout").onclick = logout;
+    var bell = $("#tb-bell");
+    if (bell) bell.onclick = function (e) { e.stopPropagation(); toggleAdminBell(); };
+    if (!window._adminBellDoc) {
+      window._adminBellDoc = true;
+      document.addEventListener("click", function (e) {
+        var drop = $("#tb-bell-drop");
+        if (drop && !drop.classList.contains("hidden") && !(e.target && e.target.closest && e.target.closest(".admin-bell-wrap"))) drop.classList.add("hidden");
+      });
+    }
+    refreshAdminBell();
+  }
+  var BELL_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" style="width:20px;height:20px;vertical-align:-4px"><path d="M12 22a2.5 2.5 0 002.5-2.5h-5A2.5 2.5 0 0012 22zm7-5v-6a7 7 0 00-5-6.7V4a2 2 0 10-4 0v.3A7 7 0 005 11v6l-2 2v1h18v-1l-2-2z"/></svg>';
+  // Admin bell: unread admin notifications (reports for moderators too,
+  // verifications/companies for admins only — the server filters by role).
+  var ADMIN_NOTIF_TABS = { admin_report: "reports", admin_verification: "verifications", admin_company_verification: "companies" };
+  function adminNotifLabel(n) {
+    var key = { admin_report: "adminNotifReport", admin_verification: "adminNotifVerification", admin_company_verification: "adminNotifCompanyVerification" }[n.type];
+    return key ? t(key) : n.type;
+  }
+  function refreshAdminBell() {
+    api("/api/admin/notifications?limit=20").then(function (d) {
+      state.adminNotifs = d.notifications || [];
+      var badge = $("#tb-bell-badge");
+      if (badge) {
+        badge.textContent = d.unreadCount > 99 ? "99+" : String(d.unreadCount || 0);
+        badge.classList.toggle("hidden", !(d.unreadCount > 0));
+      }
+      if (state.adminNotifsOpen) renderAdminBellDrop();
+    }).catch(function () {});
+  }
+  function renderAdminBellDrop() {
+    var drop = $("#tb-bell-drop");
+    if (!drop) return;
+    var rows = state.adminNotifs || [];
+    drop.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid var(--border)"><b>' + esc(t("adminNotifBell")) + '</b><button class="btn-ghost" id="tb-bell-readall">' + esc(t("adminNotifMarkAll")) + "</button></div>" +
+      (rows.length ? rows.map(function (n) {
+        return '<div class="admin-notif-row' + (n.is_read ? "" : " unread") + '" data-anotif="' + n.id + '" data-anotif-tab="' + (ADMIN_NOTIF_TABS[n.type] || "overview") + '">' +
+          '<div><b>' + esc(n.actor ? n.actor.name : "") + "</b> " + esc(adminNotifLabel(n)) + '</div><div class="muted small">' + esc(fmtTime(n.created_at)) + "</div></div>";
+      }).join("") : '<p class="muted" style="padding:12px">' + esc(t("adminNotifEmpty")) + "</p>");
+    var ra = $("#tb-bell-readall");
+    if (ra) ra.onclick = function () { api("/api/admin/notifications/read", { method: "POST", body: {} }).then(function () { state.adminNotifsOpen = false; refreshAdminBell(); render(); }).catch(function (e) { toast(e.message); }); };
+    $$("[data-anotif]", drop).forEach(function (row) {
+      row.onclick = function () {
+        var id = row.getAttribute("data-anotif"), tab = row.getAttribute("data-anotif-tab");
+        state.adminNotifsOpen = false;
+        api("/api/admin/notifications/read", { method: "POST", body: { id: Number(id) } }).catch(function () {});
+        location.hash = "#/" + tab; render();
+      };
+    });
+  }
+  function toggleAdminBell() {
+    var drop = $("#tb-bell-drop");
+    if (!drop) return;
+    state.adminNotifsOpen = !state.adminNotifsOpen;
+    drop.classList.toggle("hidden", !state.adminNotifsOpen);
+    if (state.adminNotifsOpen) { renderAdminBellDrop(); refreshAdminBell(); }
   }
   function statCards(s, deltas) {
     function card(num, lbl, dl) { return '<div class="stat-card"><div class="num">' + esc(String(num == null ? 0 : num)) + (dl ? deltaHtml(dl[0], dl[1]) : "") + '</div><div class="lbl">' + esc(lbl) + "</div></div>"; }
@@ -359,7 +419,8 @@
     report_dismiss: "auditReportDismiss", report_delete_post: "auditReportDeletePost",
     verification_approve: "auditVerifApprove", verification_reject: "auditVerifReject",
     company_verify: "auditCompanyVerify", company_verification_reject: "auditCompanyVerifReject",
-    post_delete: "auditPostDelete"
+    post_delete: "auditPostDelete",
+    announcement_create: "auditAnnouncementCreate", announcement_delete: "auditAnnouncementDelete"
   };
   /* Gold badge for verified companies (same X-organizations check as the
      main site, gold instead of the blue user badge). */
@@ -481,6 +542,45 @@
     $("#comp-filter").onchange = function (e) { state.compFilter = e.target.value; load(); };
     load();
   }
+  async function renderAnnouncements() {
+    layout(t("announcements"),
+      '<div class="admin-sec"><h2>' + esc(t("announcementNew")) + '</h2>' +
+      '<label>' + esc(t("announcementTitle")) + '</label><input id="ann-title" type="text" maxlength="100" placeholder="' + escAttr(t("announcementTitlePh")) + '">' +
+      '<label>' + esc(t("announcementBody")) + '</label><textarea id="ann-body" rows="3" maxlength="1000" placeholder="' + escAttr(t("announcementBodyPh")) + '"></textarea>' +
+      '<label>' + esc(t("announcementUrl")) + '</label><input id="ann-url" type="url" placeholder="' + escAttr(t("announcementUrlPh")) + '">' +
+      '<div style="margin-top:12px"><button class="btn-accent" id="ann-send">' + esc(t("announcementSend")) + '</button></div></div>' +
+      '<div class="admin-sec"><h2>' + esc(t("announcementSent")) + '</h2><div id="ann-list"><div class="muted">' + esc(t("loading")) + "</div></div></div>");
+    var list = $("#ann-list");
+    async function load() {
+      try {
+        var d = await api("/api/announcements?limit=50");
+        list.innerHTML = ((d.announcements || []).map(function (a) {
+          return '<div class="post"><div class="post-body"><div class="bold">' + esc(a.title) + '</div>' +
+            '<div class="post-text">' + esc(a.body) + "</div>" +
+            (a.url ? '<div class="small"><a href="' + escAttr(a.url) + '" target="_blank" rel="noopener">' + esc(a.url) + "</a></div>" : "") +
+            '<div class="muted small">' + esc(fmtTime(a.created_at)) + '</div>' +
+            '<div style="margin-top:8px"><button class="btn btn-danger" data-anndel="' + a.id + '">' + esc(t("announcementDelete")) + "</button></div></div></div>";
+        }).join("") || '<p class="muted">' + esc(t("noAnnouncements")) + "</p>");
+        $$("[data-anndel]", list).forEach(function (b) {
+          b.onclick = function () {
+            if (!window.confirm(t("announcementDeleteConfirm"))) return;
+            api("/api/admin/announcements/" + b.getAttribute("data-anndel"), { method: "DELETE" }).then(load).catch(function (e) { toast(e.message); });
+          };
+        });
+      } catch (e) { list.innerHTML = '<p class="err-msg">' + esc(e.message) + "</p>"; }
+    }
+    $("#ann-send").onclick = async function () {
+      var title = $("#ann-title").value.trim(), body = $("#ann-body").value.trim(), url = $("#ann-url").value.trim();
+      if (!title || !body) { toast(t("announcementRequired")); return; }
+      try {
+        await api("/api/admin/announcements", { method: "POST", body: { title: title, body: body, url: url || null } });
+        toast(t("announcementSentToast"));
+        $("#ann-title").value = ""; $("#ann-body").value = ""; $("#ann-url").value = "";
+        load();
+      } catch (e) { toast(e.message); }
+    };
+    load();
+  }
   async function renderPosts() {
     layout(t("posts"), '<div id="posts-list"><div class="muted">' + esc(t("loading")) + "</div></div>");
     var list = $("#posts-list");
@@ -505,7 +605,7 @@
   function route() {
     var h = (location.hash || "#/overview").replace(/^#\/?/, "");
     var view = h.split("/")[0] || "overview";
-    if (["overview", "analytics", "users", "reports", "verifications", "companies", "posts", "audit", "login"].indexOf(view) < 0) view = "overview";
+    if (["overview", "analytics", "users", "reports", "verifications", "companies", "announcements", "posts", "audit", "login"].indexOf(view) < 0) view = "overview";
     state.view = view;
   }
   async function render() {
@@ -516,7 +616,7 @@
     if (!ok) { renderLogin(); return; }
     // Moderators only get overview / reports / posts — anything else
     // bounces back to the overview (the server 403s those calls too).
-    if (!isAdmin() && ["users", "verifications", "companies", "analytics", "audit"].indexOf(state.view) >= 0) {
+    if (!isAdmin() && ["users", "verifications", "companies", "announcements", "analytics", "audit"].indexOf(state.view) >= 0) {
       location.hash = "#/overview"; state.view = "overview";
     }
     if (state.view === "overview") renderOverview();
@@ -525,6 +625,7 @@
     else if (state.view === "reports") renderReports();
     else if (state.view === "verifications") renderVerifications();
     else if (state.view === "companies") renderCompanies();
+    else if (state.view === "announcements") renderAnnouncements();
     else if (state.view === "posts") renderPosts();
     else if (state.view === "audit") renderAudit();
     else renderOverview();

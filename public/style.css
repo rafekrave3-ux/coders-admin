@@ -221,6 +221,14 @@ body.light .btn-accent{background:#0f1419;color:#fff}
 .x-account img{width:32px;height:32px;border-radius:50%;object-fit:cover}
 .x-account .who{line-height:1.25;white-space:nowrap}
 .x-tabs{position:sticky;top:56px;z-index:20;overflow-x:auto;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);padding:0 8px;scrollbar-width:none}
+/* Admin bell: unread badge + dropdown with the admin alerts. */
+.admin-bell-wrap{position:relative;flex:none}
+.admin-bell{position:relative}
+.admin-bell-badge{position:absolute;top:0;inset-inline-end:0;background:var(--accent);color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:1px 6px}
+.admin-bell-drop{position:absolute;top:48px;inset-inline-end:0;width:360px;max-width:90vw;max-height:420px;overflow-y:auto;background:var(--surface2);border:1px solid var(--border);border-radius:12px;z-index:50;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.admin-notif-row{padding:10px 12px;border-bottom:1px solid var(--border);cursor:pointer}
+.admin-notif-row:hover{background:var(--surface3)}
+.admin-notif-row.unread{background:var(--accent-soft)}
 .x-tabs::-webkit-scrollbar{display:none}
 .x-tabs .tab{flex:none;padding:14px 18px}
 .x-main{max-width:1100px;margin:0 auto;width:100%}

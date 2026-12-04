@@ -192,6 +192,29 @@ async function main() {
     const c2Get = await api(MAIN_BASE, 'GET', '/api/companies/beta_test', adminToken);
     check('rejected company is not pending anymore', c2Get.json?.company?.verification_requested === false);
 
+    // --- admin announcements (broadcasts) through the proxy ---
+    const annBad = await api(ADMIN_BASE, 'POST', '/api/admin/announcements', userToken, { title: 'x', body: 'y' });
+    check('panel: non-admin cannot create announcements (403)', annBad.status === 403);
+    const annEmpty = await api(ADMIN_BASE, 'POST', '/api/admin/announcements', adminToken, { title: ' ', body: 'y' });
+    check('panel: announcement rejects empty title (400)', annEmpty.status === 400);
+    const annBadUrl = await api(ADMIN_BASE, 'POST', '/api/admin/announcements', adminToken, { title: 'x', body: 'y', url: 'not-a-url' });
+    check('panel: announcement rejects a non-http url (400)', annBadUrl.status === 400);
+    const ann1 = await api(ADMIN_BASE, 'POST', '/api/admin/announcements', adminToken, { title: 'صيانة الليلة', body: 'الموقع هيتوقف ساعة', url: 'https://codersapp.site' });
+    check('panel: admin creates an announcement', ann1.status === 201 && ann1.json?.announcement?.id, JSON.stringify(ann1.json));
+    const annId = ann1.json.announcement.id;
+    const annList = await api(ADMIN_BASE, 'GET', '/api/announcements', userToken);
+    check('panel: users see the announcement as unread', annList.status === 200 && annList.json?.announcements?.some((a) => a.id === annId && a.unread === true) && annList.json?.unreadCount === 1, JSON.stringify(annList.json));
+    const annRead = await api(ADMIN_BASE, 'POST', '/api/announcements/read', userToken, { id: annId });
+    check('panel: marking the announcement read clears it', annRead.status === 200 && annRead.json?.unreadCount === 0);
+    const annDelBad = await api(ADMIN_BASE, 'DELETE', `/api/admin/announcements/${annId}`, userToken);
+    check('panel: non-admin cannot delete announcements (403)', annDelBad.status === 403);
+    const annDel = await api(ADMIN_BASE, 'DELETE', `/api/admin/announcements/${annId}`, adminToken);
+    check('panel: admin deletes an announcement', annDel.status === 200);
+    const annList2 = await api(ADMIN_BASE, 'GET', '/api/announcements', userToken);
+    check('panel: deleted announcement is gone', !annList2.json?.announcements?.some((a) => a.id === annId));
+    const annAudit = await api(ADMIN_BASE, 'GET', '/api/admin/audit-log', adminToken);
+    check('panel: audit log records announcement create + delete', annAudit.status === 200 && annAudit.json?.entries?.some((e) => e.action === 'announcement_create') && annAudit.json?.entries?.some((e) => e.action === 'announcement_delete'));
+
     const p2 = await api(MAIN_BASE, 'POST', '/api/posts', userToken, { type: 'text', content: 'second test post for admin delete' });
     const posts = await api(ADMIN_BASE, 'GET', '/api/admin/posts?limit=50', adminToken);
     check('panel: admin posts list', posts.status === 200 && posts.json?.posts?.some((p) => p.id === p2.json.post.id));
@@ -215,6 +238,45 @@ async function main() {
     check('panel: moderator cannot open analytics (403)', modAn.status === 403);
     const modAudit = await api(ADMIN_BASE, 'GET', '/api/admin/audit-log', userToken);
     check('panel: moderator cannot open audit log (403)', modAudit.status === 403);
+
+    // --- admin bell: notifications fired on report / verification / company verification ---
+    // A third user files the report: the admin must not be notified about
+    // their own report (self-notifications are skipped), and a moderator
+    // must not be notified about their own either.
+    const sBell = await api(MAIN_BASE, 'POST', '/api/auth/signin', null, { name: 'Bell Verify', email: 'bellv@gmail.com', provider: 'google' });
+    const bellToken = sBell.json.token;
+    const onbBell = await api(MAIN_BASE, 'POST', '/api/onboarding/complete', bellToken, { birthDate: '1999-03-03', gender: 'female', name: 'Bell Verify', handle: 'bell_verify' });
+    check('bell test user onboarded', onbBell.status === 200);
+    const bellAdmin0 = await api(ADMIN_BASE, 'GET', '/api/admin/notifications', adminToken);
+    const bellAdminUnread0 = bellAdmin0.json?.unreadCount || 0;
+    const bellNoAuth = await api(ADMIN_BASE, 'GET', '/api/admin/notifications', null);
+    check('panel: admin notifications require auth (401)', bellNoAuth.status === 401);
+    const bellPost = await api(MAIN_BASE, 'POST', '/api/posts', userToken, { type: 'text', content: 'bell test post' });
+    const bellRep = await api(MAIN_BASE, 'POST', `/api/posts/${bellPost.json.post.id}/report`, bellToken, { reason: 'bell test report' });
+    check('bell test report created', bellRep.status === 201);
+    const bellAdmin1 = await api(ADMIN_BASE, 'GET', '/api/admin/notifications', adminToken);
+    check('panel: report fires an admin notification to the admin', bellAdmin1.status === 200 && bellAdmin1.json?.unreadCount === bellAdminUnread0 + 1 && bellAdmin1.json?.notifications?.some((n) => n.type === 'admin_report' && n.actor?.handle === 'bell_verify' && n.post_id === bellPost.json.post.id), JSON.stringify(bellAdmin1.json?.notifications?.slice(0, 3)));
+    const bellMod = await api(ADMIN_BASE, 'GET', '/api/admin/notifications', userToken);
+    check('panel: moderator also receives report notifications', bellMod.status === 200 && bellMod.json?.notifications?.some((n) => n.type === 'admin_report' && n.actor?.handle === 'bell_verify' && n.post_id === bellPost.json.post.id), JSON.stringify(bellMod.json?.notifications?.slice(0, 3)));
+    // Layla is already verified by now, so the verification request comes
+    // from the fresh unverified bell user instead.
+    const bellVreq = await api(MAIN_BASE, 'POST', '/api/verification/request', bellToken, { category: 'developer', reason: 'I build open source tools and want the badge' });
+    check('bell test verification request filed', bellVreq.status === 200 && bellVreq.json?.approved === false);
+    const bellAdmin2 = await api(ADMIN_BASE, 'GET', '/api/admin/notifications', adminToken);
+    check('panel: verification request notifies the admin only', bellAdmin2.json?.notifications?.some((n) => n.type === 'admin_verification' && n.actor?.handle === 'bell_verify'));
+    const bellMod2 = await api(ADMIN_BASE, 'GET', '/api/admin/notifications', userToken);
+    check('panel: moderator does NOT get verification notifications', !bellMod2.json?.notifications?.some((n) => n.type === 'admin_verification' || n.type === 'admin_company_verification'));
+    const bellCo = await api(MAIN_BASE, 'POST', '/api/companies', userToken, { name: 'Gamma Test', handle: 'gamma_test' });
+    await api(MAIN_BASE, 'POST', '/api/companies/gamma_test/request-verification', userToken);
+    const bellAdmin3 = await api(ADMIN_BASE, 'GET', '/api/admin/notifications', adminToken);
+    check('panel: company verification request notifies the admin', bellAdmin3.json?.notifications?.some((n) => n.type === 'admin_company_verification' && n.actor?.handle === 'layla_test' && n.target_id === bellCo.json.company.id));
+    const bellReadOne = await api(ADMIN_BASE, 'POST', '/api/admin/notifications/read', adminToken, { id: bellAdmin3.json.notifications[0].id });
+    check('panel: marking one admin notification read works', bellReadOne.status === 200 && bellReadOne.json?.unreadCount < bellAdmin3.json?.unreadCount, JSON.stringify(bellReadOne.json));
+    const bellReadAll = await api(ADMIN_BASE, 'POST', '/api/admin/notifications/read', adminToken, {});
+    check('panel: marking all admin notifications read works', bellReadAll.status === 200 && bellReadAll.json?.unreadCount === 0);
+    const bellReadMod = await api(ADMIN_BASE, 'POST', '/api/admin/notifications/read', userToken, {});
+    check('panel: moderator can mark admin notifications read', bellReadMod.status === 200 && bellReadMod.json?.unreadCount === 0);
+
     const analytics = await api(ADMIN_BASE, 'GET', '/api/admin/analytics?days=30', adminToken);
     check('panel: analytics returns 30 days + totals', analytics.status === 200 && analytics.json?.days?.length === 30 && typeof analytics.json?.totals?.users === 'number', JSON.stringify(analytics.json?.totals));
     check('panel: analytics includes the previous period', analytics.json?.previous && typeof analytics.json.previous.users === 'number', JSON.stringify(analytics.json?.previous));
@@ -243,8 +305,11 @@ async function main() {
     const adminCss = await api(ADMIN_BASE, 'GET', '/style.css', null);
     check('admin CSS: stat cards + sections have visible borders', adminCss.status === 200 && adminCss.text.includes('.stat-card{background:var(--surface2);border:1px solid var(--border)') && adminCss.text.includes('.admin-sec{background:var(--surface2);border:1px solid var(--border)'));
     check('admin CSS: X-style black/white primary button', adminCss.text.includes('.btn-accent{background:#e7e9ea;color:#000') && adminCss.text.includes('body.light .btn-accent{background:#0f1419'));
-    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=7') && adminHome.text.includes('/style.css?v=7') && adminHome.text.includes('/i18n.js?v=7') && adminHome.text.includes('/assets.js?v=7'));
+    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=8') && adminHome.text.includes('/style.css?v=8') && adminHome.text.includes('/i18n.js?v=8') && adminHome.text.includes('/assets.js?v=7'));
     check('admin panel JS has the companies tab + verify/reject actions', adminJs.text.includes('renderCompanies') && adminJs.text.includes('/api/admin/companies') && adminJs.text.includes('data-cver') && adminJs.text.includes('/reject-verification') && adminJs.text.includes('goldBadgeHtml') && adminJs.text.includes('t("companies")'));
+    check('admin panel JS has the announcements tab + compose + delete', adminJs.text.includes('renderAnnouncements') && adminJs.text.includes('t("announcements")') && adminJs.text.includes('/api/admin/announcements') && adminJs.text.includes('data-anndel') && adminJs.text.includes('method: "DELETE"') && adminJs.text.includes('ann-send'));
+    check('admin panel JS has the admin bell + dropdown + tab navigation', adminJs.text.includes('tb-bell') && adminJs.text.includes('/api/admin/notifications') && adminJs.text.includes('refreshAdminBell') && adminJs.text.includes('ADMIN_NOTIF_TABS') && adminJs.text.includes('data-anotif') && adminJs.text.includes('/api/admin/notifications/read'));
+    check('admin CSS: bell badge + dropdown styles', adminCss.text.includes('.admin-bell-badge') && adminCss.text.includes('.admin-bell-drop') && adminCss.text.includes('.admin-notif-row'));
     check('admin CSS: gold badge for verified companies', adminCss.text.includes('.g-badge') && adminCss.text.includes('color:#d4a017'));
     check('admin panel opens dark like X (theme key reset)', adminJs.text.includes('coders_admin_theme_v2'));
     check('admin overview chart is 7 days with legend + theme-aware grid', adminJs.text.includes('analytics?days=7') && adminJs.text.includes('style="stroke:var(--border)"') && adminJs.text.includes('chartReactions'));
@@ -254,6 +319,7 @@ async function main() {
     const adminI18n = await api(ADMIN_BASE, 'GET', '/i18n.js', null);
     check('admin panel i18n has analytics + audit strings', adminI18n.status === 200 && adminI18n.text.includes('auditLog') && adminI18n.text.includes('roleModerator') && adminI18n.text.includes('overviewChart'));
     check('admin panel i18n has company strings', adminI18n.status === 200 && adminI18n.text.includes('companies') && adminI18n.text.includes('auditCompanyVerify') && adminI18n.text.includes('companyOwner'));
+    check('admin panel i18n has announcement + admin-bell strings', adminI18n.status === 200 && adminI18n.text.includes('announcements') && adminI18n.text.includes('announcementSend') && adminI18n.text.includes('adminNotifBell') && adminI18n.text.includes('adminNotifReport') && adminI18n.text.includes('auditAnnouncementCreate'));
     check('admin CSS: X Analytics shell + 5-column metric cards', adminCss.status === 200 && adminCss.text.includes('.x-header') && adminCss.text.includes('.x-tabs') && adminCss.text.includes('grid-template-columns:repeat(5,1fr)'));
   } finally {
     mainServer.kill();
