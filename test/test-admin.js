@@ -305,10 +305,12 @@ async function main() {
     const adminCss = await api(ADMIN_BASE, 'GET', '/style.css', null);
     check('admin CSS: stat cards + sections have visible borders', adminCss.status === 200 && adminCss.text.includes('.stat-card{background:var(--surface2);border:1px solid var(--border)') && adminCss.text.includes('.admin-sec{background:var(--surface2);border:1px solid var(--border)'));
     check('admin CSS: X-style black/white primary button', adminCss.text.includes('.btn-accent{background:#e7e9ea;color:#000') && adminCss.text.includes('body.light .btn-accent{background:#0f1419'));
-    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=8') && adminHome.text.includes('/style.css?v=8') && adminHome.text.includes('/i18n.js?v=8') && adminHome.text.includes('/assets.js?v=7'));
+    check('admin index cache-busts its assets', adminHome.text.includes('/app.js?v=9') && adminHome.text.includes('/style.css?v=8') && adminHome.text.includes('/i18n.js?v=9') && adminHome.text.includes('/assets.js?v=7'));
     check('admin panel JS has the companies tab + verify/reject actions', adminJs.text.includes('renderCompanies') && adminJs.text.includes('/api/admin/companies') && adminJs.text.includes('data-cver') && adminJs.text.includes('/reject-verification') && adminJs.text.includes('goldBadgeHtml') && adminJs.text.includes('t("companies")'));
     check('admin panel JS has the announcements tab + compose + delete', adminJs.text.includes('renderAnnouncements') && adminJs.text.includes('t("announcements")') && adminJs.text.includes('/api/admin/announcements') && adminJs.text.includes('data-anndel') && adminJs.text.includes('method: "DELETE"') && adminJs.text.includes('ann-send'));
     check('admin panel JS has the admin bell + dropdown + tab navigation', adminJs.text.includes('tb-bell') && adminJs.text.includes('/api/admin/notifications') && adminJs.text.includes('refreshAdminBell') && adminJs.text.includes('ADMIN_NOTIF_TABS') && adminJs.text.includes('data-anotif') && adminJs.text.includes('/api/admin/notifications/read'));
+    check('report card shows the reported account + profile link', adminJs.text.includes('r.postAuthor') && adminJs.text.includes('t("reportedUser")') && adminJs.text.includes('codersapp.site/#/profile/') && adminJs.text.includes('t("reportedPost")'));
+    check('resolving a report removes its card right away + toasts', adminJs.text.includes('card.remove()') && adminJs.text.includes('closest(".post")') && adminJs.text.includes('reportDismissed') && adminJs.text.includes('reportPostDeleted'));
     check('admin CSS: bell badge + dropdown styles', adminCss.text.includes('.admin-bell-badge') && adminCss.text.includes('.admin-bell-drop') && adminCss.text.includes('.admin-notif-row'));
     check('admin CSS: gold badge for verified companies', adminCss.text.includes('.g-badge') && adminCss.text.includes('color:#d4a017'));
     check('admin panel opens dark like X (theme key reset)', adminJs.text.includes('coders_admin_theme_v2'));
@@ -320,6 +322,7 @@ async function main() {
     check('admin panel i18n has analytics + audit strings', adminI18n.status === 200 && adminI18n.text.includes('auditLog') && adminI18n.text.includes('roleModerator') && adminI18n.text.includes('overviewChart'));
     check('admin panel i18n has company strings', adminI18n.status === 200 && adminI18n.text.includes('companies') && adminI18n.text.includes('auditCompanyVerify') && adminI18n.text.includes('companyOwner'));
     check('admin panel i18n has announcement + admin-bell strings', adminI18n.status === 200 && adminI18n.text.includes('announcements') && adminI18n.text.includes('announcementSend') && adminI18n.text.includes('adminNotifBell') && adminI18n.text.includes('adminNotifReport') && adminI18n.text.includes('auditAnnouncementCreate'));
+    check('admin panel i18n has report-resolve toast strings', adminI18n.status === 200 && adminI18n.text.includes('reportDismissed') && adminI18n.text.includes('reportPostDeleted'));
     check('admin CSS: X Analytics shell + 5-column metric cards', adminCss.status === 200 && adminCss.text.includes('.x-header') && adminCss.text.includes('.x-tabs') && adminCss.text.includes('grid-template-columns:repeat(5,1fr)'));
   } finally {
     mainServer.kill();

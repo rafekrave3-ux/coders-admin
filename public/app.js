@@ -458,9 +458,14 @@
     load(state.usersQ.trim());
   }
   function reportCard(r) {
-    var target = r.reportedUser ? esc(r.reportedUser.name) + ' <span class="muted">@' + esc(r.reportedUser.handle) + "</span>"
-      : (r.post ? "#" + esc(String(r.post.id)) + " — " + esc((r.post.content || "").slice(0, 80)) : "#" + esc(String(r.post_id || "")));
-    return '<div class="post"><div class="post-body"><div class="bold">' + esc(t("reporter")) + ": " + esc(r.reporter ? r.reporter.name : "") + " → " + target + '</div>' +
+    // The reported account: the reported user, or the author of the
+    // reported post. The card used to show only the reporter, so an admin
+    // could not tell whose account a report was about.
+    var reported = r.reportedUser || r.postAuthor || null;
+    var target = r.post ? "#" + esc(String(r.post.id)) + " — " + esc((r.post.content || "").slice(0, 80)) : "#" + esc(String(r.post_id || ""));
+    return '<div class="post"><div class="post-body"><div class="bold">' + esc(t("reporter")) + ": " + esc(r.reporter ? r.reporter.name : "") + ' <span class="muted">@' + esc(r.reporter ? r.reporter.handle : "") + "</span></div>" +
+      (reported ? '<div class="bold">' + esc(t("reportedUser")) + ': <a href="https://codersapp.site/#/profile/' + escAttr(reported.handle) + '" target="_blank" rel="noopener">' + esc(reported.name) + ' <span class="muted">@' + esc(reported.handle) + "</span></a></div>" : "") +
+      (r.post ? '<div class="small">' + esc(t("reportedPost")) + ": " + target + "</div>" : "") +
       '<div class="small">' + esc(t("reason")) + ": " + esc(r.reason || "") + " • " + esc(r.status || "") + " • " + esc(fmtTime(r.created_at)) + "</div>" +
       '<div style="margin-top:8px"><button class="btn-ghost" data-rres="' + r.id + ':dismiss">' + esc(t("dismiss")) + "</button> " +
       (r.post_id ? '<button class="btn btn-danger" data-rres="' + r.id + ':delete_post">' + esc(t("deletePostAction")) + "</button>" : "") + "</div></div></div>";
@@ -479,7 +484,17 @@
         $$("[data-rres]", list).forEach(function (b) {
           b.onclick = function () {
             var parts = b.getAttribute("data-rres").split(":");
-            api("/api/admin/reports/" + parts[0] + "/resolve", { method: "POST", body: { action: parts[1] } }).then(render).catch(function (e) { toast(e.message); });
+            var card = b.closest(".post");
+            api("/api/admin/reports/" + parts[0] + "/resolve", { method: "POST", body: { action: parts[1] } }).then(function () {
+              // Take the card out of the list right away: it used to stay
+              // visible after dismiss (the list re-rendered under the
+              // "all" filter with its new "dismissed" status), so it
+              // looked like dismiss did nothing.
+              if (card) card.remove();
+              if (!list.querySelector(".post")) list.innerHTML = '<p class="muted">' + esc(t("noResults")) + "</p>";
+              toast(t(parts[1] === "delete_post" ? "reportPostDeleted" : "reportDismissed"));
+              refreshAdminBell();
+            }).catch(function (e) { toast(e.message); });
           };
         });
       } catch (e) { list.innerHTML = '<p class="err-msg">' + esc(e.message) + "</p>"; }
